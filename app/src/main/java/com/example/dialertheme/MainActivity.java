@@ -418,10 +418,10 @@ public class MainActivity extends Activity {
     }
 
     /** اگر شماره‌گیری به شکل *NN باشد (NN بین ۱ و ۱۰۰)، شماره‌ی خانه‌ی سریع را برمی‌گرداند. */
+    /** کد خانه‌ی شماره‌گیری سریع به شکل **NN (NN بین ۱ و ۱۰۰). کدهای دستوری مثل *21# دست‌نخورده می‌مانند. */
     private String speedSlotFromDial(String dial) {
-        if (dial == null || !dial.matches("\\*[0-9]{1,3}#?")) return null;
-        String digits = dial.substring(1).replace("#", "");
-        int n = Integer.parseInt(digits);
+        if (dial == null || !dial.matches("\\*\\*[0-9]{1,3}")) return null;
+        int n = Integer.parseInt(dial.substring(2));
         return (n >= 1 && n <= 100) ? String.valueOf(n) : null;
     }
 
@@ -860,6 +860,29 @@ public class MainActivity extends Activity {
         if (speedDelBtn != null) speedDelBtn.setVisibility(n.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    /** {نام، شماره‌ی ذخیره‌شده در دفترچه} برای این شماره؛ نام خالی یعنی در مخاطبین نیست */
+    private String[] lookupContact(String number) {
+        String[] out = {"", number};
+        if (number == null || !has(Manifest.permission.READ_CONTACTS)) return out;
+        Cursor cur = null;
+        try {
+            cur = getContentResolver().query(
+                    Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+                    new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.NUMBER},
+                    null, null, null);
+            if (cur != null && cur.moveToFirst()) {
+                String n = cur.getString(0);
+                out[0] = n == null ? "" : n;
+                String stored = cur.getString(1);
+                if (stored != null && !stored.isEmpty()) out[1] = stored;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cur != null) cur.close();
+        }
+        return out;
+    }
+
     /** نام مخاطبی که این شماره را دارد (رشته‌ی خالی اگر پیدا نشد) */
     private String lookupDisplayName(String number) {
         if (!has(Manifest.permission.READ_CONTACTS)) return "";
@@ -1221,7 +1244,14 @@ public class MainActivity extends Activity {
         smsPickBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendSms(dialNumber);
+                String[] found = lookupContact(dialNumber);
+                if (found[0].isEmpty()) {
+                    Toast.makeText(MainActivity.this,
+                            "این شماره در مخاطبین نیست؛ اول آن را ذخیره کنید", Toast.LENGTH_LONG).show();
+                    openSaveToContacts(dialNumber);
+                } else {
+                    sendSms(found[1]);
+                }
             }
         });
         waPickBtn.setOnClickListener(new View.OnClickListener() {
@@ -1246,7 +1276,7 @@ public class MainActivity extends Activity {
 
     private static class RecentHolder {
         IconView icon;
-        TextView title, sub, unblock;
+        TextView title, sub, unblock, rSms, rCall;
     }
 
     // ---------------------------------------------------------- گزارش تماس‌ها
@@ -1515,6 +1545,18 @@ public class MainActivity extends Activity {
                 h.sub.setSingleLine(true);
                 col.addView(h.title);
                 col.addView(h.sub);
+                LinearLayout itemRow = new LinearLayout(MainActivity.this);
+                itemRow.setGravity(Gravity.START);
+                h.rSms = Ui.pill(MainActivity.this, "پیامک", t.surface, t.text);
+                h.rCall = Ui.pill(MainActivity.this, "تماس", t.primary, t.onPrimary);
+                for (TextView b : new TextView[]{h.rSms, h.rCall}) {
+                    b.setTextSize(11);
+                    b.setPadding(dp(8), dp(3), dp(8), dp(3));
+                    LinearLayout.LayoutParams ip2 = new LinearLayout.LayoutParams(WRAP, WRAP);
+                    ip2.setMargins(0, dp(4), dp(6), 0);
+                    itemRow.addView(b, ip2);
+                }
+                col.addView(itemRow);
                 h.unblock = Ui.pill(MainActivity.this, "رفع مسدودی", t.primary, t.onPrimary);
                 LinearLayout.LayoutParams ub = new LinearLayout.LayoutParams(WRAP, WRAP);
                 ub.topMargin = dp(4);
@@ -1549,6 +1591,19 @@ public class MainActivity extends Activity {
             h.title.setText(title);
             h.title.setTextColor(missed ? AppTheme.RED : t.text);
             h.sub.setText(sub);
+            final String recNum = r.number;
+            h.rSms.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (recNum != null && !recNum.isEmpty()) sendSms(lookupContact(recNum)[1]);
+                }
+            });
+            h.rCall.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (recNum != null && !recNum.isEmpty()) placeCall(recNum);
+                }
+            });
             final String recBlockKey = r.number == null ? null : blockedKeyFor(r.number);
             h.unblock.setVisibility(recBlockKey != null ? View.VISIBLE : View.GONE);
             h.unblock.setOnClickListener(new View.OnClickListener() {
