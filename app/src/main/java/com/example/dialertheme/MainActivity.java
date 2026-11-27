@@ -1328,7 +1328,7 @@ public class MainActivity extends Activity {
         return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, x);
     }
 
-    private void showCallReport() {
+    private void showCallReport(final List<Recent> source, final String title) {
         if (!has(Manifest.permission.READ_CALL_LOG)) {
             requestMissingPermissions();
             return;
@@ -1341,7 +1341,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("گزارش تماس‌ها")
+                .setTitle(title)
                 .setView(sv)
                 .setPositiveButton("بستن", null)
                 .create();
@@ -1353,9 +1353,16 @@ public class MainActivity extends Activity {
                 final TreeMap<Long, DayStat> days = new TreeMap<>(Collections.reverseOrder());
                 Cursor cur = null;
                 try {
-                    cur = getContentResolver().query(CallLog.Calls.CONTENT_URI,
-                            new String[]{CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION},
-                            null, null, CallLog.Calls.DATE + " DESC");
+                    if (source != null) {
+                        android.database.MatrixCursor mc = new android.database.MatrixCursor(
+                                new String[]{CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION});
+                        for (Recent r : source) mc.addRow(new Object[]{r.type, r.date, r.duration});
+                        cur = mc;
+                    } else {
+                        cur = getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                                new String[]{CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION},
+                                null, null, CallLog.Calls.DATE + " DESC");
+                    }
                     Calendar cal = Calendar.getInstance();
                     while (cur != null && cur.moveToNext()) {
                         int type = cur.getInt(0);
@@ -1500,23 +1507,77 @@ public class MainActivity extends Activity {
         rep.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showCallReport();
+                if (ad.isFiltered()) {
+                    showCallReport(ad.current(), "گزارش تماس‌های جستجوشده");
+                } else {
+                    showCallReport(null, "گزارش تماس‌ها");
+                }
             }
         });
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(WRAP, WRAP);
         rp.gravity = Gravity.CENTER_HORIZONTAL;
         rp.setMargins(dp(14), dp(8), dp(14), dp(8));
         wrap.addView(rep, rp);
+        final EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("جستجوی نام یا شماره");
+        search.setTextColor(t.text);
+        search.setHintTextColor(t.text2);
+        search.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
+        search.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        sp.setMargins(dp(14), dp(4), dp(14), dp(6));
+        wrap.addView(search, sp);
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override public void onTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                ad.filter(e.toString());
+            }
+        });
         wrap.addView(lv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
         return wrap;
     }
 
     private class RecentAdapter extends BaseAdapter {
+        private List<Recent> all = new ArrayList<>();
         private List<Recent> data = new ArrayList<>();
+        private String query = "";
         private final SimpleDateFormat fmt = new SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault());
 
         void setData(List<Recent> l) {
-            data = l;
+            all = l;
+            applyFilter();
+        }
+
+        List<Recent> current() {
+            return data;
+        }
+
+        boolean isFiltered() {
+            return !query.isEmpty();
+        }
+
+        /** فیلتر بر اساس نام یا شماره */
+        void filter(String q) {
+            query = q == null ? "" : q.trim();
+            applyFilter();
+        }
+
+        private void applyFilter() {
+            String q = query.toLowerCase(Locale.getDefault());
+            if (q.isEmpty()) {
+                data = all;
+            } else {
+                List<Recent> out = new ArrayList<>();
+                for (Recent r : all) {
+                    String nm = r.name == null ? "" : r.name.toLowerCase(Locale.getDefault());
+                    String num = r.number == null ? "" : r.number;
+                    if (nm.contains(q) || num.contains(q)) out.add(r);
+                }
+                data = out;
+            }
             notifyDataSetChanged();
         }
 
