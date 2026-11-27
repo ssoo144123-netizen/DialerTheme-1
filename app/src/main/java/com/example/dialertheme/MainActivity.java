@@ -29,6 +29,8 @@ import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
 import android.provider.ContactsContract;
 import android.media.AudioManager;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.media.ToneGenerator;
@@ -1732,6 +1734,64 @@ public class MainActivity extends Activity {
         return grid;
     }
 
+    private AlertDialog smsDialog;   // پنجره‌ی پیامک‌ها؛ بعد از هر تغییر بازسازی می‌شود
+
+    private void showSmsInbox() {
+        if (smsDialog != null) smsDialog.dismiss();
+        if (!has(Manifest.permission.RECEIVE_SMS)) {
+            requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, 81);
+        }
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(14));
+
+        JSONArray arr = SmsReceiver.inbox(this);
+        if (arr.length() == 0) {
+            box.addView(Ui.text(this, "هنوز پیامکی دریافت نشده است.", 15, t.text2));
+        }
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            final String sender = o.optString("s");
+            String body = o.optString("b");
+            long time = o.optLong("t");
+            final boolean blocked = SmsReceiver.isBlocked(this, sender);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
+            TextView head = Ui.text(this,
+                    sender + "  •  " + jalaliDateTime(time) + (blocked ? "  (مسدود)" : ""), 13, t.primary);
+            TextView text = Ui.text(this, body, 15, t.text);
+            text.setPadding(0, dp(4), 0, dp(6));
+            TextView act = Ui.pill(this, blocked ? "رفع مسدودی" : "مسدود کردن فرستنده",
+                    blocked ? t.surface : t.primary, blocked ? t.text : t.onPrimary);
+            act.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    SmsReceiver.setBlocked(MainActivity.this, sender, !blocked);
+                    showSmsInbox();
+                }
+            });
+            row.addView(head);
+            row.addView(text);
+            row.addView(act, new LinearLayout.LayoutParams(WRAP, WRAP));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rp.topMargin = dp(8);
+            box.addView(row, rp);
+        }
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        smsDialog = new AlertDialog.Builder(this)
+                .setTitle("پیامک‌های دریافتی")
+                .setView(sv)
+                .setPositiveButton("بستن", null)
+                .create();
+        smsDialog.show();
+    }
+
     private interface Pick {
         void on(int index);
     }
@@ -1924,6 +1984,20 @@ public class MainActivity extends Activity {
         box.addView(Ui.text(this,
                 "افزودن و حذف شماره‌های سریع (۱ تا ۱۰۰) در صفحه‌ی شماره‌گیر انجام می‌شود.",
                 14, t.text2));
+
+        // SMS inbox + blocking
+        box.addView(header("پیامک‌ها"));
+        box.addView(Ui.text(this,
+                "پیامک‌های ورودی را اینجا می‌بینید و می‌توانید فرستنده‌ها را مسدود کنید.",
+                14, t.text2));
+        TextView smsBtn = Ui.pill(this, "نمایش پیامک‌ها", t.primary, t.onPrimary);
+        smsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSmsInbox();
+            }
+        });
+        box.addView(smsBtn, fullTop(6));
 
         // blocked numbers: list + unblock
         box.addView(header("شماره‌های مسدود"));
