@@ -239,6 +239,19 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int rc, String[] perms, int[] results) {
         super.onRequestPermissionsResult(rc, perms, results);
+        if (rc == 81) {
+            if (has(Manifest.permission.RECEIVE_SMS)) {
+                Toast.makeText(this, "دسترسی پیامک فعال شد", Toast.LENGTH_SHORT).show();
+                showSmsInbox();
+            } else {
+                Toast.makeText(this, "بدون دسترسی پیامک، پیامکی دریافت نمی‌شود", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (rc == 82 && !has(Manifest.permission.WRITE_CALL_LOG)) {
+            Toast.makeText(this, "برای پاک شدن علامت تماس از دست رفته، دسترسی تاریخچه‌ی تماس را بدهید",
+                    Toast.LENGTH_LONG).show();
+        }
         showTab(tab);
         if (pendingCall != null && has(Manifest.permission.CALL_PHONE)) {
             String n = pendingCall;
@@ -1737,6 +1750,16 @@ public class MainActivity extends Activity {
 
     private AlertDialog smsDialog;   // پنجره‌ی پیامک‌ها؛ بعد از هر تغییر بازسازی می‌شود
 
+    private void openAppSettings() {
+        Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName()));
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "تنظیمات برنامه پیدا نشد", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     /** کلید یکسان برای یک شماره (آخرین ۹ رقم) تا قالب‌های مختلف یک فرستنده را یکی کند */
     private static String senderKey(String n) {
         if (n == null) return "";
@@ -1748,9 +1771,6 @@ public class MainActivity extends Activity {
     /** فهرست فرستنده‌ها: هر فرستنده یک خط، با تعداد پیامک؛ با لمس، پیامک‌های او باز می‌شود */
     private void showSmsInbox() {
         if (smsDialog != null) smsDialog.dismiss();
-        if (!has(Manifest.permission.RECEIVE_SMS)) {
-            requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, 81);
-        }
         final JSONArray arr = SmsReceiver.inbox(this);
         final java.util.LinkedHashMap<String, String> senderOf = new java.util.LinkedHashMap<>();
         final java.util.LinkedHashMap<String, Integer> countOf = new java.util.LinkedHashMap<>();
@@ -1773,6 +1793,27 @@ public class MainActivity extends Activity {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(14));
+        if (!has(Manifest.permission.RECEIVE_SMS)) {
+            box.addView(Ui.text(this,
+                    "دسترسی پیامک داده نشده است. برای دیدن و مسدود کردن پیامک‌ها باید دسترسی را فعال کنید.",
+                    14, t.text2));
+            TextView give = Ui.pill(this, "دادن دسترسی پیامک", t.primary, t.onPrimary);
+            give.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, 81);
+                }
+            });
+            box.addView(give, fullTop(6));
+            TextView settingsBtn = Ui.pill(this, "باز کردن تنظیمات برنامه", t.surface, t.text);
+            settingsBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openAppSettings();
+                }
+            });
+            box.addView(settingsBtn, fullTop(6));
+        }
         if (senderOf.isEmpty()) {
             box.addView(Ui.text(this, "هنوز پیامکی دریافت نشده است.", 15, t.text2));
         }
