@@ -1442,6 +1442,7 @@ public class MainActivity extends Activity {
     }
 
     private View buildRecents() {
+        markCallsRead();
         if (!has(Manifest.permission.READ_CALL_LOG)) {
             return message("برای نمایش تاریخچه تماس‌ها، اجازه دسترسی لازم است.", "اجازه دادن",
                     new View.OnClickListener() {
@@ -1736,47 +1737,64 @@ public class MainActivity extends Activity {
 
     private AlertDialog smsDialog;   // پنجره‌ی پیامک‌ها؛ بعد از هر تغییر بازسازی می‌شود
 
+    /** کلید یکسان برای یک شماره (آخرین ۹ رقم) تا قالب‌های مختلف یک فرستنده را یکی کند */
+    private static String senderKey(String n) {
+        if (n == null) return "";
+        String d = n.replaceAll("[^0-9]", "");
+        if (d.isEmpty()) return n;
+        return d.length() > 9 ? d.substring(d.length() - 9) : d;
+    }
+
+    /** فهرست فرستنده‌ها: هر فرستنده یک خط، با تعداد پیامک؛ با لمس، پیامک‌های او باز می‌شود */
     private void showSmsInbox() {
         if (smsDialog != null) smsDialog.dismiss();
         if (!has(Manifest.permission.RECEIVE_SMS)) {
             requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, 81);
         }
-        final LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(14), dp(10), dp(14), dp(14));
-
-        JSONArray arr = SmsReceiver.inbox(this);
-        if (arr.length() == 0) {
-            box.addView(Ui.text(this, "هنوز پیامکی دریافت نشده است.", 15, t.text2));
-        }
+        final JSONArray arr = SmsReceiver.inbox(this);
+        final java.util.LinkedHashMap<String, String> senderOf = new java.util.LinkedHashMap<>();
+        final java.util.LinkedHashMap<String, Integer> countOf = new java.util.LinkedHashMap<>();
+        final java.util.LinkedHashMap<String, String> lastBody = new java.util.LinkedHashMap<>();
+        final java.util.LinkedHashMap<String, Long> lastTime = new java.util.LinkedHashMap<>();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
-            final String sender = o.optString("s");
-            String body = o.optString("b");
-            long time = o.optLong("t");
-            final boolean blocked = SmsReceiver.isBlocked(this, sender);
+            String sender = o.optString("s");
+            String key = senderKey(sender);
+            if (!senderOf.containsKey(key)) {
+                senderOf.put(key, sender);
+                countOf.put(key, 0);
+                lastBody.put(key, o.optString("b"));
+                lastTime.put(key, o.optLong("t"));
+            }
+            countOf.put(key, countOf.get(key) + 1);
+        }
 
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(14));
+        if (senderOf.isEmpty()) {
+            box.addView(Ui.text(this, "هنوز پیامکی دریافت نشده است.", 15, t.text2));
+        }
+        for (final String key : senderOf.keySet()) {
+            final String sender = senderOf.get(key);
+            boolean blocked = SmsReceiver.isBlocked(this, sender);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
             row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
-            TextView head = Ui.text(this,
-                    sender + "  •  " + jalaliDateTime(time) + (blocked ? "  (مسدود)" : ""), 13, t.primary);
-            TextView text = Ui.text(this, body, 15, t.text);
-            text.setPadding(0, dp(4), 0, dp(6));
-            TextView act = Ui.pill(this, blocked ? "رفع مسدودی" : "مسدود کردن فرستنده",
-                    blocked ? t.surface : t.primary, blocked ? t.text : t.onPrimary);
-            act.setOnClickListener(new View.OnClickListener() {
+            TextView head = Ui.text(this, sender + "  (" + countOf.get(key) + " پیام)"
+                    + (blocked ? "  • مسدود" : ""), 15, t.primary);
+            TextView last = Ui.text(this, lastBody.get(key), 13, t.text2);
+            last.setMaxLines(1);
+            row.addView(head);
+            row.addView(last);
+            row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    SmsReceiver.setBlocked(MainActivity.this, sender, !blocked);
-                    showSmsInbox();
+                    showSmsThread(sender);
                 }
             });
-            row.addView(head);
-            row.addView(text);
-            row.addView(act, new LinearLayout.LayoutParams(WRAP, WRAP));
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
             rp.topMargin = dp(8);
             box.addView(row, rp);
@@ -1785,11 +1803,78 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         smsDialog = new AlertDialog.Builder(this)
-                .setTitle("پیامک‌های دریافتی")
+                .setTitle("پیامک‌ها بر اساس فرستنده")
                 .setView(sv)
                 .setPositiveButton("بستن", null)
                 .create();
         smsDialog.show();
+    }
+
+    /** پیامک‌های یک فرستنده با دکمه‌ی مسدود/رفع مسدودی */
+    private void showSmsThread(final String sender) {
+        if (smsDialog != null) smsDialog.dismiss();
+        final String key = senderKey(sender);
+        final boolean blocked = SmsReceiver.isBlocked(this, sender);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(14));
+
+        TextView act = Ui.pill(this, blocked ? "رفع مسدودی" : "مسدود کردن این فرستنده",
+                blocked ? t.surface : t.primary, blocked ? t.text : t.onPrimary);
+        act.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                SmsReceiver.setBlocked(MainActivity.this, sender, !blocked);
+                showSmsThread(sender);
+            }
+        });
+        box.addView(act, new LinearLayout.LayoutParams(WRAP, WRAP));
+
+        JSONArray arr = SmsReceiver.inbox(this);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || !key.equals(senderKey(o.optString("s")))) continue;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(8), dp(12), dp(8));
+            row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
+            row.addView(Ui.text(this, jalaliDateTime(o.optLong("t")), 12, t.text2));
+            row.addView(Ui.text(this, o.optString("b"), 15, t.text));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rp.topMargin = dp(8);
+            box.addView(row, rp);
+        }
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        smsDialog = new AlertDialog.Builder(this)
+                .setTitle(sender)
+                .setView(sv)
+                .setNeutralButton("فهرست", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        showSmsInbox();
+                    }
+                })
+                .setPositiveButton("بستن", null)
+                .create();
+        smsDialog.show();
+    }
+
+    /** پیامک‌ها و تماس‌های بی‌پاسخ را «خوانده‌شده» می‌کند تا آیکون بالای صفحه پاک شود */
+    private void markCallsRead() {
+        if (!has(Manifest.permission.READ_CALL_LOG)) return;
+        if (!has(Manifest.permission.WRITE_CALL_LOG)) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_CALL_LOG}, 82);
+            return;
+        }
+        try {
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(CallLog.Calls.IS_READ, 1);
+            getContentResolver().update(CallLog.Calls.CONTENT_URI, v,
+                    CallLog.Calls.IS_READ + " = 0", null);
+        } catch (Exception ignored) {
+        }
     }
 
     private interface Pick {
