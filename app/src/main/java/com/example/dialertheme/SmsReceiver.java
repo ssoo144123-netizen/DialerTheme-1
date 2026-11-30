@@ -92,6 +92,20 @@ public class SmsReceiver extends BroadcastReceiver {
         return false;
     }
 
+    /** حذف همه‌ی پیامک‌های یک فرستنده از فهرست برنامه */
+    static synchronized void deleteFrom(Context c, String sender) {
+        String key = tail(sender);
+        if (key == null) return;
+        JSONArray arr = inbox(c);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && key.equals(tail(o.optString("s")))) continue;
+            out.put(arr.opt(i));
+        }
+        prefs(c).edit().putString("inbox", out.toString()).apply();
+    }
+
     static synchronized void setBlocked(Context c, String sender, boolean on) {
         String want = tail(sender);
         if (want == null) return;

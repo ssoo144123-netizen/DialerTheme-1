@@ -1750,6 +1750,13 @@ public class MainActivity extends Activity {
 
     private AlertDialog smsDialog;   // پنجره‌ی پیامک‌ها؛ بعد از هر تغییر بازسازی می‌شود
 
+    /** آیا این برنامه دسترسی به اعلان‌ها را دارد؟ */
+    private boolean isNotifListenerEnabled() {
+        String flat = android.provider.Settings.Secure.getString(
+                getContentResolver(), "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName());
+    }
+
     private void openAppSettings() {
         Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + getPackageName()));
@@ -1860,6 +1867,8 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(14));
 
+        LinearLayout actRow = new LinearLayout(this);
+        actRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView act = Ui.pill(this, blocked ? "رفع مسدودی" : "مسدود کردن این فرستنده",
                 blocked ? t.surface : t.primary, blocked ? t.text : t.onPrimary);
         act.setOnClickListener(new View.OnClickListener() {
@@ -1869,7 +1878,20 @@ public class MainActivity extends Activity {
                 showSmsThread(sender);
             }
         });
-        box.addView(act, new LinearLayout.LayoutParams(WRAP, WRAP));
+        actRow.addView(act, new LinearLayout.LayoutParams(WRAP, WRAP));
+        TextView delBtn = Ui.pill(this, "🗑 حذف", t.surface, t.text);
+        delBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                SmsReceiver.deleteFrom(MainActivity.this, sender);
+                Toast.makeText(MainActivity.this, "پیامک‌های این فرستنده حذف شد", Toast.LENGTH_SHORT).show();
+                showSmsInbox();
+            }
+        });
+        LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
+        dp2.setMarginStart(dp(8));
+        actRow.addView(delBtn, dp2);
+        box.addView(actRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         JSONArray arr = SmsReceiver.inbox(this);
         for (int i = 0; i < arr.length(); i++) {
@@ -1957,10 +1979,84 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), 0, dp(16), dp(24));
+        box.setPadding(dp(16), dp(8), dp(16), dp(24));
 
-        // default dialer
-        box.addView(header("شماره‌گیر پیش‌فرض"));
+        boolean nlOn = isNotifListenerEnabled();
+        TextView nlBtn = Ui.pill(this,
+                nlOn ? "پاک کردن خودکار علامت تماس از دست رفته: فعال ✓"
+                        : "فعال‌سازی پاک شدن خودکار علامت تماس از دست رفته",
+                nlOn ? t.surface : t.primary, nlOn ? t.text : t.onPrimary);
+        nlBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "تنظیمات اعلان‌ها پیدا نشد", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        box.addView(nlBtn, fullTop(8));
+
+        final String[] titles = {"📞  شماره‌گیر پیش‌فرض", "🖼  تصویر پس‌زمینه", "🎨  رنگ‌های شخصی", "🔤  اندازه متن", "⏱  مدت مسدودی تماس‌گیرنده", "🔔  آهنگ زنگ تماس ورودی", "⚡  شماره‌گیری سریع", "💬  پیامک‌ها", "🚫  شماره‌های مسدود", "⌨  صفحه شماره‌گیر"};
+        final LinearLayout[] bodies = new LinearLayout[titles.length];
+        for (int i = 0; i < titles.length; i++) {
+            final int idx = i;
+            final LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(dp(4), dp(6), dp(4), dp(10));
+            body.setVisibility(View.GONE);
+            bodies[i] = body;
+            fillSection(i, body);
+
+            TextView tile = Ui.text(this, titles[i], 16, t.text);
+            tile.setPadding(dp(14), dp(12), dp(14), dp(12));
+            tile.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 14));
+            tile.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean wasOpen = bodies[idx].getVisibility() == View.VISIBLE;
+                    for (LinearLayout b : bodies) b.setVisibility(View.GONE);
+                    if (!wasOpen) bodies[idx].setVisibility(View.VISIBLE);
+                }
+            });
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            tp.topMargin = dp(8);
+            box.addView(tile, tp);
+            box.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+
+        TextView tip = Ui.text(this,
+                "برای برگشتن به شماره‌گیر قبلی: تنظیمات اندروید ← برنامه‌ها ← برنامه‌های پیش‌فرض ← تلفن.",
+                13, t.text2);
+        tip.setPadding(0, dp(24), 0, 0);
+        box.addView(tip);
+
+        box.addView(tip);
+
+        sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
+        return sv;
+    }
+
+    /** محتوای هر بخش تنظیمات، داخل آکاردئون همان بخش */
+    private void fillSection(int index, LinearLayout body) {
+        switch (index) {
+            case 0: sec0(body); break;
+            case 1: sec1(body); break;
+            case 2: sec2(body); break;
+            case 3: sec3(body); break;
+            case 4: sec4(body); break;
+            case 5: sec5(body); break;
+            case 6: sec6(body); break;
+            case 7: sec7(body); break;
+            case 8: sec8(body); break;
+            case 9: sec9(body); break;
+        default:
+            break;
+        }
+    }
+
+    private void sec0(LinearLayout box) {
         boolean def = isDefaultDialer();
         TextView st = Ui.text(this, def
                 ? "این برنامه شماره‌گیر پیش‌فرض است ✓ صفحه تماس ورودی و خروجی با تم شما نمایش داده می‌شود."
@@ -1992,7 +2088,8 @@ public class MainActivity extends Activity {
         }
 
         // background picture
-        box.addView(header("تصویر پس‌زمینه"));
+    }
+    private void sec1(LinearLayout box) {
         box.addView(Ui.text(this,
                 "یک عکس از گالری انتخاب کنید تا پشت همه صفحه‌ها (از جمله صفحه تماس) قرار بگیرد. "
                         + "بدون عکس، طرح نئونی یا گرادیان خود تم نمایش داده می‌شود.",
@@ -2024,7 +2121,8 @@ public class MainActivity extends Activity {
         }
 
         // custom colors (ready-made themes removed)
-        box.addView(header("رنگ‌های شخصی"));
+    }
+    private void sec2(LinearLayout box) {
         box.addView(Ui.text(this, "پس‌زمینه", 14, t.text2));
         box.addView(swatchGrid(0, t.bg), fullTop(4));
         box.addView(Ui.text(this, "رنگ اصلی", 14, t.text2));
@@ -2044,7 +2142,8 @@ public class MainActivity extends Activity {
         box.addView(reset, fullTop(8));
 
         // text size
-        box.addView(header("اندازه متن"));
+    }
+    private void sec3(LinearLayout box) {
         LinearLayout sizes = new LinearLayout(this);
         String[] labels = {"کوچک", "متوسط", "بزرگ", "خیلی بزرگ"};
         int curSize = AppTheme.sizeIndex(this);
@@ -2068,7 +2167,8 @@ public class MainActivity extends Activity {
         box.addView(sizes, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         // block duration
-        box.addView(header("مدت مسدودی تماس‌گیرنده"));
+    }
+    private void sec4(LinearLayout box) {
         box.addView(Ui.text(this,
                 "بعد از این مدت، شماره از لیست مسدودها خارج می‌شود و تماس‌هایش دوباره زنگ می‌زنند.",
                 14, t.text2));
@@ -2085,7 +2185,8 @@ public class MainActivity extends Activity {
                 }), fullTop(8));
 
         // incoming ringtone
-        box.addView(header("آهنگ زنگ تماس ورودی"));
+    }
+    private void sec5(LinearLayout box) {
         final String ringUri = getSharedPreferences("ringer", MODE_PRIVATE).getString("uri", null);
         String ringName = "پیش‌فرض گوشی";
         if (ringUri != null) {
@@ -2106,13 +2207,15 @@ public class MainActivity extends Activity {
         box.addView(pickRing, fullTop(6));
 
         // speed dial note
-        box.addView(header("شماره‌گیری سریع"));
+    }
+    private void sec6(LinearLayout box) {
         box.addView(Ui.text(this,
                 "افزودن و حذف شماره‌های سریع (۱ تا ۱۰۰) در صفحه‌ی شماره‌گیر انجام می‌شود.",
                 14, t.text2));
 
         // SMS inbox + blocking
-        box.addView(header("پیامک‌ها"));
+    }
+    private void sec7(LinearLayout box) {
         box.addView(Ui.text(this,
                 "پیامک‌های ورودی را اینجا می‌بینید و می‌توانید فرستنده‌ها را مسدود کنید.",
                 14, t.text2));
@@ -2126,7 +2229,8 @@ public class MainActivity extends Activity {
         box.addView(smsBtn, fullTop(6));
 
         // blocked numbers: list + unblock
-        box.addView(header("شماره‌های مسدود"));
+    }
+    private void sec8(LinearLayout box) {
         final java.util.List<String> blocked = activeBlocked();
         if (blocked.isEmpty()) {
             box.addView(Ui.text(this, "در حال حاضر هیچ شماره‌ای مسدود نیست.", 14, t.text2));
@@ -2164,7 +2268,8 @@ public class MainActivity extends Activity {
         }
 
         // keypad appearance
-        box.addView(header("صفحه شماره‌گیر"));
+    }
+    private void sec9(LinearLayout box) {
         box.addView(Ui.text(this, "شکل کلیدها", 14, t.text2));
         box.addView(chipRow(new String[]{"سه‌بعدی دایره", "تخت دایره", "مربع گرد", "قرصی"},
                 kpPrefs().getInt("style", 0), savePref("style")), fullTop(6));
@@ -2202,13 +2307,6 @@ public class MainActivity extends Activity {
         });
         box.addView(pickKey, fullTop(6));
 
-        TextView tip = Ui.text(this,
-                "برای برگشتن به شماره‌گیر قبلی: تنظیمات اندروید ← برنامه‌ها ← برنامه‌های پیش‌فرض ← تلفن.",
-                13, t.text2);
-        tip.setPadding(0, dp(24), 0, 0);
-        box.addView(tip);
-
-        sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
-        return sv;
     }
+
 }
