@@ -2007,7 +2007,14 @@ public class MainActivity extends Activity {
             body.setPadding(dp(4), dp(6), dp(4), dp(10));
             body.setVisibility(View.GONE);
             bodies[i] = body;
-            fillSection(i, body);
+            try {
+                fillSection(i, body);
+            } catch (Exception e) {
+                // اگر یک بخش خطا داد، کل تنظیمات باز می‌ماند و متن خطا داخل همان بخش نشان داده می‌شود
+                body.addView(Ui.text(MainActivity.this,
+                        "خطا در این بخش: " + e.getClass().getSimpleName() + " - " + e.getMessage(),
+                        13, t.text2));
+            }
 
             TextView tile = Ui.text(this, titles[i], 16, t.text);
             tile.setPadding(dp(14), dp(12), dp(14), dp(12));
