@@ -2171,8 +2171,6 @@ public class MainActivity extends Activity {
         tip.setPadding(0, dp(24), 0, 0);
         box.addView(tip);
 
-        box.addView(tip);
-
         sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
         return sv;
     }
