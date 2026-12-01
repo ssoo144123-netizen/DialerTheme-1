@@ -381,7 +381,8 @@ public class MainActivity extends Activity {
     }
 
     private void launchContactPicker() {
-        Intent i = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+        Intent i = new Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI);
+        i.setType(ContactsContract.Contacts.CONTENT_TYPE);
         try {
             startActivityForResult(i, 77);
         } catch (ActivityNotFoundException e) {
@@ -392,20 +393,21 @@ public class MainActivity extends Activity {
     }
 
     private void handlePickedContact(int result, Intent data) {
-        EditText target = pendingPick;
-        int digit = pendingSpeedDigit;
+        final EditText target = pendingPick;
+        final int digit = pendingSpeedDigit;
         pendingPick = null;
         pendingSpeedDigit = 0;
         if (result != RESULT_OK || data == null || data.getData() == null) return;
-        String number = null;
+
+        String contactId = null;
         String name = "";
         Cursor cur = null;
         try {
             cur = getContentResolver().query(data.getData(),
-                    new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER,
-                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}, null, null, null);
+                    new String[]{ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME},
+                    null, null, null);
             if (cur != null && cur.moveToFirst()) {
-                number = cur.getString(0);
+                contactId = cur.getString(0);
                 String n = cur.getString(1);
                 name = n == null ? "" : n;
             }
@@ -413,11 +415,50 @@ public class MainActivity extends Activity {
         } finally {
             if (cur != null) cur.close();
         }
-        if (number == null || number.trim().isEmpty()) {
-            Toast.makeText(this, "شماره‌ای پیدا نشد", Toast.LENGTH_SHORT).show();
+        if (contactId == null) {
+            Toast.makeText(this, "مخاطب خوانده نشد", Toast.LENGTH_SHORT).show();
             return;
         }
-        number = number.trim();
+
+        final java.util.List<String> numbers = new java.util.ArrayList<>();
+        Cursor pc = null;
+        try {
+            pc = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID + "=?",
+                    new String[]{contactId}, null);
+            while (pc != null && pc.moveToNext()) {
+                String n = pc.getString(0);
+                if (n != null && !n.trim().isEmpty() && !numbers.contains(n.trim())) numbers.add(n.trim());
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (pc != null) pc.close();
+        }
+        if (numbers.isEmpty()) {
+            Toast.makeText(this, "این مخاطب شماره‌ای ندارد", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String contactName = name;
+        if (numbers.size() == 1) {
+            applyPicked(digit, target, numbers.get(0), contactName);
+            return;
+        }
+        final String[] items = numbers.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+                .setTitle("کدام شماره؟")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        applyPicked(digit, target, items[which], contactName);
+                    }
+                })
+                .setNegativeButton("انصراف", null)
+                .show();
+    }
+
+    /** ذخیره‌ی شماره‌ی انتخاب‌شده در خانه‌ی سریع، یا گذاشتن آن در فیلد تنظیمات */
+    private void applyPicked(int digit, EditText target, String number, String name) {
         if (digit > 0) {
             speedPrefs().edit().putString("d" + digit, number).putString("d" + digit + "n", name).apply();
             dialNumber = "";
