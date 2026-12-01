@@ -29,6 +29,8 @@ import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
 import android.provider.ContactsContract;
 import android.media.AudioManager;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import android.media.MediaPlayer;
@@ -91,6 +93,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        installCrashRecorder();
         t = AppTheme.current(this);
         Ui.styleWindow(this, t);
         if (b != null) {
@@ -167,6 +170,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onResume() {
+        showLastCrashIfAny();
         refreshRedial();
         super.onResume();
         if (content != null && tab == 3) showTab(3);
@@ -264,13 +268,28 @@ public class MainActivity extends Activity {
         tab = i;
         content.removeAllViews();
         View v;
-        switch (i) {
-            case 0: v = buildContacts(); break;
-            case 1: v = buildKeypad(); break;
-            case 2: v = buildRecents(); break;
-            default: v = buildSettings(); break;
+        try {
+            switch (i) {
+                case 0: v = buildContacts(); break;
+                case 1: v = buildKeypad(); break;
+                case 2: v = buildRecents(); break;
+                default: v = safeSettings(); break;
+            }
+            content.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
+        } catch (Throwable e) {
+            // هر خطای ساخت/نمایش تب، برنامه را نمی‌بندد؛ متن خطا روی صفحه می‌آید
+            ScrollView esv = new ScrollView(this);
+            LinearLayout eb = new LinearLayout(this);
+            eb.setOrientation(LinearLayout.VERTICAL);
+            eb.setPadding(dp(16), dp(16), dp(16), dp(16));
+            StringBuilder sb = new StringBuilder("خطا در نمایش این بخش:\n");
+            sb.append(e.getClass().getName()).append("\n").append(e.getMessage()).append("\n");
+            StackTraceElement[] st = e.getStackTrace();
+            for (int k = 0; k < st.length && k < 8; k++) sb.append(st[k].toString()).append("\n");
+            eb.addView(Ui.text(this, sb.toString(), 12, t.text));
+            esv.addView(eb);
+            content.addView(esv, new FrameLayout.LayoutParams(MATCH, MATCH));
         }
-        content.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
         for (int k = 0; k < 4; k++) {
             boolean sel = k == i;
             tabIcons[k].setStyle(sel ? t.primary : t.text2, sel && t.neon);
@@ -1575,6 +1594,18 @@ public class MainActivity extends Activity {
         rp.gravity = Gravity.CENTER_HORIZONTAL;
         rp.setMargins(dp(14), dp(8), dp(14), dp(8));
         wrap.addView(rep, rp);
+        TextView smsOpen = Ui.pill(this, "💬 پیامک‌ها", t.primary, t.onPrimary);
+        smsOpen.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSmsInbox();
+            }
+        });
+        LinearLayout.LayoutParams soP = new LinearLayout.LayoutParams(WRAP, WRAP);
+        soP.gravity = Gravity.CENTER_HORIZONTAL;
+        soP.setMargins(dp(14), dp(8), dp(14), 0);
+        wrap.addView(smsOpen, soP);
+
         final EditText search = new EditText(this);
         search.setSingleLine(true);
         search.setHint("جستجوی نام یا شماره");
@@ -1790,6 +1821,40 @@ public class MainActivity extends Activity {
     }
 
     private AlertDialog smsDialog;   // پنجره‌ی پیامک‌ها؛ بعد از هر تغییر بازسازی می‌شود
+
+    /** هر خطای کشنده را در حافظه ذخیره می‌کند تا دفعه‌ی بعد نشان داده شود */
+    private void installCrashRecorder() {
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread thread, Throwable ex) {
+                try {
+                    StringWriter sw = new StringWriter();
+                    ex.printStackTrace(new PrintWriter(sw));
+                    getSharedPreferences("crash", MODE_PRIVATE).edit()
+                            .putString("last", sw.toString()).apply();
+                } catch (Throwable ignored) {
+                }
+                if (previous != null) previous.uncaughtException(thread, ex);
+            }
+        });
+    }
+
+    private void showLastCrashIfAny() {
+        SharedPreferences cp = getSharedPreferences("crash", MODE_PRIVATE);
+        String last = cp.getString("last", null);
+        if (last == null) return;
+        cp.edit().remove("last").apply();
+        TextView tv = Ui.text(this, last, 11, t.text);
+        ScrollView sv = new ScrollView(this);
+        sv.setPadding(dp(12), dp(8), dp(12), dp(8));
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("گزارش خطای قبلی (این متن را بفرستید)")
+                .setView(sv)
+                .setPositiveButton("باشه", null)
+                .show();
+    }
 
     /** آیا این برنامه دسترسی به اعلان‌ها را دارد؟ */
     private boolean isNotifListenerEnabled() {
@@ -2016,6 +2081,27 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    /** باز کردن تنظیمات؛ اگر خطا بدهد، برنامه بسته نمی‌شود و متن خطا با محل آن نشان داده می‌شود */
+    private View safeSettings() {
+        try {
+            return buildSettings();
+        } catch (Throwable e) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(16), dp(16), dp(16), dp(16));
+            StringBuilder sb = new StringBuilder("خطا در باز کردن تنظیمات:\n");
+            sb.append(e.getClass().getName()).append("\n").append(e.getMessage()).append("\n");
+            StackTraceElement[] st = e.getStackTrace();
+            for (int i = 0; i < st.length && i < 6; i++) {
+                sb.append(st[i].toString()).append("\n");
+            }
+            box.addView(Ui.text(this, sb.toString(), 13, t.text));
+            ScrollView sv = new ScrollView(this);
+            sv.addView(box);
+            return sv;
+        }
+    }
+
     private View buildSettings() {
         ScrollView sv = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
@@ -2043,6 +2129,11 @@ public class MainActivity extends Activity {
         final LinearLayout[] bodies = new LinearLayout[titles.length];
         for (int i = 0; i < titles.length; i++) {
             final int idx = i;
+            if (titles[i].contains("پیامک")) {
+                // بخش پیامک در تنظیمات نیست؛ از دکمه‌ی «پیامک‌ها» در تب تماس‌ها باز می‌شود
+                bodies[i] = new LinearLayout(this);
+                continue;
+            }
             final LinearLayout body = new LinearLayout(this);
             body.setOrientation(LinearLayout.VERTICAL);
             body.setPadding(dp(4), dp(6), dp(4), dp(10));
