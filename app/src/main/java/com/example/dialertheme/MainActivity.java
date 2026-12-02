@@ -1981,6 +1981,8 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 SmsReceiver.setBlocked(MainActivity.this, sender, !blocked);
+                Toast.makeText(MainActivity.this,
+                        !blocked ? "فرستنده مسدود شد" : "مسدودی برداشته شد", Toast.LENGTH_SHORT).show();
                 showSmsThread(sender);
             }
         });
@@ -1998,17 +2000,32 @@ public class MainActivity extends Activity {
         dp2.setMarginStart(dp(8));
         actRow.addView(delBtn, dp2);
         box.addView(actRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+        box.addView(Ui.text(this,
+                blocked ? "وضعیت: مسدود (پیامک‌های جدید این فرستنده پنهان می‌شوند)" : "وضعیت: باز",
+                13, t.text2));
 
         JSONArray arr = SmsReceiver.inbox(this);
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null || !key.equals(senderKey(o.optString("s")))) continue;
+            final long msgTime = o.optLong("t");
+            final String msgSender = o.optString("s");
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(12), dp(8), dp(12), dp(8));
             row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
             row.addView(Ui.text(this, jalaliDateTime(o.optLong("t")), 12, t.text2));
             row.addView(Ui.text(this, o.optString("b"), 15, t.text));
+            TextView oneDel = Ui.pill(this, "🗑 حذف این پیام", t.surface, t.text);
+            oneDel.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    SmsReceiver.deleteOne(MainActivity.this, msgSender, msgTime);
+                    Toast.makeText(MainActivity.this, "پیام حذف شد", Toast.LENGTH_SHORT).show();
+                    showSmsThread(sender);
+                }
+            });
+            row.addView(oneDel, new LinearLayout.LayoutParams(WRAP, WRAP));
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
             rp.topMargin = dp(8);
             box.addView(row, rp);
