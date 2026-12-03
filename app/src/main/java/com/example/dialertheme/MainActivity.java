@@ -1856,6 +1856,26 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** درخواست تبدیل برنامه به پیامک‌رسان پیش‌فرض (لازم برای دریافت و حذف واقعی پیامک) */
+    private void requestDefaultSms() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) {
+                    startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS), 83);
+                } else {
+                    Toast.makeText(this, "این برنامه از قبل پیامک‌رسان پیش‌فرض است", Toast.LENGTH_SHORT).show();
+                }
+            } else {
+                Intent i = new Intent(android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT);
+                i.putExtra(android.provider.Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, getPackageName());
+                startActivity(i);
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "تغییر پیامک‌رسان پیش‌فرض ممکن نشد", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     /** آیا این برنامه دسترسی به اعلان‌ها را دارد؟ */
     private boolean isNotifListenerEnabled() {
         String flat = android.provider.Settings.Secure.getString(
@@ -1884,7 +1904,7 @@ public class MainActivity extends Activity {
     /** فهرست فرستنده‌ها: هر فرستنده یک خط، با تعداد پیامک؛ با لمس، پیامک‌های او باز می‌شود */
     private void showSmsInbox() {
         if (smsDialog != null) smsDialog.dismiss();
-        final JSONArray arr = SmsReceiver.inbox(this);
+        final JSONArray arr = SmsStore.inbox(this);
         final java.util.LinkedHashMap<String, String> senderOf = new java.util.LinkedHashMap<>();
         final java.util.LinkedHashMap<String, Integer> countOf = new java.util.LinkedHashMap<>();
         final java.util.LinkedHashMap<String, String> lastBody = new java.util.LinkedHashMap<>();
@@ -1914,7 +1934,8 @@ public class MainActivity extends Activity {
             give.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, 81);
+                    requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS,
+                            Manifest.permission.SEND_SMS, Manifest.permission.WRITE_SMS}, 81);
                 }
             });
             box.addView(give, fullTop(6));
@@ -1927,12 +1948,20 @@ public class MainActivity extends Activity {
             });
             box.addView(settingsBtn, fullTop(6));
         }
+        TextView defSms = Ui.pill(this, "تنظیم به‌عنوان پیامک‌رسان پیش‌فرض", t.primary, t.onPrimary);
+        defSms.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                requestDefaultSms();
+            }
+        });
+        box.addView(defSms, fullTop(6));
         if (senderOf.isEmpty()) {
             box.addView(Ui.text(this, "هنوز پیامکی دریافت نشده است.", 15, t.text2));
         }
         for (final String key : senderOf.keySet()) {
             final String sender = senderOf.get(key);
-            boolean blocked = SmsReceiver.isBlocked(this, sender);
+            boolean blocked = SmsStore.isBlocked(this, sender);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -1968,7 +1997,7 @@ public class MainActivity extends Activity {
     private void showSmsThread(final String sender) {
         if (smsDialog != null) smsDialog.dismiss();
         final String key = senderKey(sender);
-        final boolean blocked = SmsReceiver.isBlocked(this, sender);
+        final boolean blocked = SmsStore.isBlocked(this, sender);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(14));
@@ -1980,7 +2009,7 @@ public class MainActivity extends Activity {
         act.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                SmsReceiver.setBlocked(MainActivity.this, sender, !blocked);
+                SmsStore.setBlocked(MainActivity.this, sender, !blocked);
                 Toast.makeText(MainActivity.this,
                         !blocked ? "فرستنده مسدود شد" : "مسدودی برداشته شد", Toast.LENGTH_SHORT).show();
                 showSmsThread(sender);
@@ -1991,7 +2020,7 @@ public class MainActivity extends Activity {
         delBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                SmsReceiver.deleteFrom(MainActivity.this, sender);
+                SmsStore.deleteFrom(MainActivity.this, sender);
                 Toast.makeText(MainActivity.this, "پیامک‌های این فرستنده حذف شد", Toast.LENGTH_SHORT).show();
                 showSmsInbox();
             }
@@ -1999,12 +2028,22 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
         dp2.setMarginStart(dp(8));
         actRow.addView(delBtn, dp2);
+        TextView reply = Ui.pill(this, "✉ پاسخ", t.primary, t.onPrimary);
+        reply.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SmsSendActivity.class).putExtra("number", sender));
+            }
+        });
+        LinearLayout.LayoutParams rp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
+        rp2.setMarginStart(dp(8));
+        actRow.addView(reply, rp2);
         box.addView(actRow, new LinearLayout.LayoutParams(MATCH, WRAP));
         box.addView(Ui.text(this,
                 blocked ? "وضعیت: مسدود (پیامک‌های جدید این فرستنده پنهان می‌شوند)" : "وضعیت: باز",
                 13, t.text2));
 
-        JSONArray arr = SmsReceiver.inbox(this);
+        JSONArray arr = SmsStore.inbox(this);
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null || !key.equals(senderKey(o.optString("s")))) continue;
@@ -2020,7 +2059,7 @@ public class MainActivity extends Activity {
             oneDel.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    SmsReceiver.deleteOne(MainActivity.this, msgSender, msgTime);
+                    SmsStore.deleteOne(MainActivity.this, msgSender, msgTime);
                     Toast.makeText(MainActivity.this, "پیام حذف شد", Toast.LENGTH_SHORT).show();
                     showSmsThread(sender);
                 }
