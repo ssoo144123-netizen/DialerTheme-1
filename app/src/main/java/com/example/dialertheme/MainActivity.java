@@ -1935,7 +1935,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS,
-                            Manifest.permission.SEND_SMS, Manifest.permission.WRITE_SMS}, 81);
+                            Manifest.permission.SEND_SMS}, 81);
                 }
             });
             box.addView(give, fullTop(6));
