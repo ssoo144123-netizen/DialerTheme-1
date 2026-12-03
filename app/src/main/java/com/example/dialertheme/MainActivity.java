@@ -1352,7 +1352,7 @@ public class MainActivity extends Activity {
 
     private static class RecentHolder {
         IconView icon;
-        TextView title, sub, unblock, rSms, rCall;
+        TextView title, sub, unblock, rSms, rCall, rHist;
     }
 
     // ---------------------------------------------------------- گزارش تماس‌ها
@@ -1706,6 +1706,12 @@ public class MainActivity extends Activity {
                     ip2.setMargins(0, dp(4), dp(6), 0);
                     itemRow.addView(b, ip2);
                 }
+                h.rHist = Ui.pill(MainActivity.this, "سوابق", t.surface, t.text);
+                h.rHist.setTextSize(11);
+                h.rHist.setPadding(dp(8), dp(3), dp(8), dp(3));
+                LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(WRAP, WRAP);
+                hp.setMargins(0, dp(4), dp(6), 0);
+                itemRow.addView(h.rHist, hp);
                 col.addView(itemRow);
                 h.unblock = Ui.pill(MainActivity.this, "رفع مسدودی", t.primary, t.onPrimary);
                 LinearLayout.LayoutParams ub = new LinearLayout.LayoutParams(WRAP, WRAP);
@@ -1746,6 +1752,12 @@ public class MainActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     if (recNum != null && !recNum.isEmpty()) sendSms(lookupContact(recNum)[1]);
+                }
+            });
+            h.rHist.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (recNum != null && !recNum.isEmpty()) showNumberHistory(recNum);
                 }
             });
             h.rCall.setOnClickListener(new View.OnClickListener() {
@@ -1857,6 +1869,68 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** سوابق یک شماره: تماس‌ها و پیامک‌ها با زمان دقیق، جدیدترین اول */
+    private void showNumberHistory(String number) {
+        final java.util.List<Object[]> events = new java.util.ArrayList<>();
+        String key = SmsStore.tail(number);
+        if (key == null) return;
+        if (has(Manifest.permission.READ_CALL_LOG)) {
+            Cursor cur = null;
+            try {
+                cur = getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                        new String[]{CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION},
+                        null, null, CallLog.Calls.DATE + " DESC");
+                while (cur != null && cur.moveToNext()) {
+                    if (!key.equals(SmsStore.tail(cur.getString(0)))) continue;
+                    int type = cur.getInt(1);
+                    String kind = type == CallLog.Calls.INCOMING_TYPE ? "تماس ورودی"
+                            : type == CallLog.Calls.OUTGOING_TYPE ? "تماس خروجی"
+                            : "تماس بی‌پاسخ";
+                    long dur = cur.getLong(3);
+                    String info = kind + (dur > 0 ? " (" + fmtDuration(dur) + ")" : "");
+                    events.add(new Object[]{cur.getLong(2), info});
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (cur != null) cur.close();
+            }
+        }
+        JSONArray arr = SmsStore.inbox(this);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || !key.equals(SmsStore.tail(o.optString("s")))) continue;
+            events.add(new Object[]{o.optLong("t"), "پیامک: " + o.optString("b")});
+        }
+        java.util.Collections.sort(events, new java.util.Comparator<Object[]>() {
+            @Override
+            public int compare(Object[] a, Object[] b) {
+                return Long.compare((Long) b[0], (Long) a[0]);
+            }
+        });
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(14));
+        if (events.isEmpty()) {
+            box.addView(Ui.text(this, "برای این شماره سابقه‌ای نیست.", 15, t.text2));
+        }
+        for (Object[] e : events) {
+            TextView row = Ui.text(this, jalaliDateTime((Long) e[0]) + "\n" + e[1], 14, t.text);
+            row.setPadding(dp(12), dp(8), dp(12), dp(8));
+            row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rp.topMargin = dp(8);
+            box.addView(row, rp);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle("سوابق " + number)
+                .setView(sv)
+                .setPositiveButton("بستن", null)
+                .show();
+    }
+
     /** پیام درست بر اساس نتیجه‌ی واقعی حذف */
     private void deleteResultToast(int removed) {
         if (removed > 0) {
@@ -1940,12 +2014,21 @@ public class MainActivity extends Activity {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(14));
+        TextView compose = Ui.pill(this, "✏ نوشتن پیامک جدید", t.primary, t.onPrimary);
+        compose.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SmsSendActivity.class));
+            }
+        });
+        box.addView(compose, fullTop(4));
         if (!SmsStore.isDefault(this)) {
             box.addView(Ui.text(this,
                     "برای حذف و مسدود کردن واقعی پیامک، باید این برنامه پیامک‌رسان پیش‌فرض باشد.",
                     14, t.primary));
         }
-        if (!has(Manifest.permission.RECEIVE_SMS)) {
+        if (!has(Manifest.permission.RECEIVE_SMS) || !has(Manifest.permission.SEND_SMS)
+                || !has(Manifest.permission.READ_SMS)) {
             box.addView(Ui.text(this,
                     "دسترسی پیامک داده نشده است. برای دیدن و مسدود کردن پیامک‌ها باید دسترسی را فعال کنید.",
                     14, t.text2));

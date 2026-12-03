@@ -20,6 +20,11 @@ public class SmsSendActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (checkSelfPermission(android.Manifest.permission.SEND_SMS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.SEND_SMS,
+                    android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS}, 84);
+        }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -69,6 +74,8 @@ public class SmsSendActivity extends Activity {
             SmsStore.insert(this, to, text, System.currentTimeMillis(), true);
             Toast.makeText(this, "پیامک ارسال شد", Toast.LENGTH_SHORT).show();
             finish();
+        } catch (SecurityException e) {
+            Toast.makeText(this, "اجازه‌ی ارسال پیامک داده نشده است", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "ارسال انجام نشد: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
         }
