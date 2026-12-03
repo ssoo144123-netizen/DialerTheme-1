@@ -1856,6 +1856,19 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** پیام درست بر اساس نتیجه‌ی واقعی حذف */
+    private void deleteResultToast(int removed) {
+        if (removed > 0) {
+            Toast.makeText(this, "حذف شد (" + removed + " پیام)", Toast.LENGTH_SHORT).show();
+        } else if (!SmsStore.isDefault(this)) {
+            Toast.makeText(this, "حذف انجام نشد: اول دکمه‌ی «تنظیم به‌عنوان پیامک‌رسان پیش‌فرض» را بزنید",
+                    Toast.LENGTH_LONG).show();
+        } else {
+            Toast.makeText(this, "پیامی برای حذف پیدا نشد", Toast.LENGTH_SHORT).show();
+        }
+        showSmsInbox();
+    }
+
     /** درخواست تبدیل برنامه به پیامک‌رسان پیش‌فرض (لازم برای دریافت و حذف واقعی پیامک) */
     private void requestDefaultSms() {
         try {
@@ -2020,8 +2033,8 @@ public class MainActivity extends Activity {
         delBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                SmsStore.deleteFrom(MainActivity.this, sender);
-                Toast.makeText(MainActivity.this, "پیامک‌های این فرستنده حذف شد", Toast.LENGTH_SHORT).show();
+                int n = SmsStore.deleteFrom(MainActivity.this, sender);
+                deleteResultToast(n);
                 showSmsInbox();
             }
         });
@@ -2059,8 +2072,8 @@ public class MainActivity extends Activity {
             oneDel.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    SmsStore.deleteOne(MainActivity.this, msgSender, msgTime);
-                    Toast.makeText(MainActivity.this, "پیام حذف شد", Toast.LENGTH_SHORT).show();
+                    int n = SmsStore.deleteOne(MainActivity.this, msgSender, msgTime);
+                    deleteResultToast(n);
                     showSmsThread(sender);
                 }
             });

@@ -85,27 +85,55 @@ public final class SmsStore {
         prefs(c).edit().putString("blocked", out.toString()).apply();
     }
 
-    /** حذف یک پیامک مشخص از پایگاه‌داده‌ی پیامک */
-    static void deleteOne(Context c, String sender, long time) {
-        String key = tail(sender);
-        if (key == null) return;
-        try {
-            c.getContentResolver().delete(Telephony.Sms.CONTENT_URI,
-                    Telephony.Sms.DATE + " = ? AND " + Telephony.Sms.ADDRESS + " LIKE ?",
-                    new String[]{String.valueOf(time), "%" + key});
-        } catch (Exception ignored) {
-        }
+    /** آیا این برنامه پیامک‌رسان پیش‌فرض گوشی است؟ (فقط در این حالت گوشی اجازه‌ی حذف می‌دهد) */
+    static boolean isDefault(Context c) {
+        String pkg = Telephony.Sms.getDefaultSmsPackage(c);
+        return c.getPackageName().equals(pkg);
     }
 
-    /** حذف همه‌ی پیامک‌های یک فرستنده از پایگاه‌داده‌ی پیامک */
-    static void deleteFrom(Context c, String sender) {
+    /** حذف یک پیامک مشخص؛ تعداد ردیف‌های حذف‌شده را برمی‌گرداند */
+    static int deleteOne(Context c, String sender, long time) {
         String key = tail(sender);
-        if (key == null) return;
+        if (key == null) return 0;
+        int removed = 0;
+        Cursor cur = null;
         try {
-            c.getContentResolver().delete(Telephony.Sms.CONTENT_URI,
-                    Telephony.Sms.ADDRESS + " LIKE ?", new String[]{"%" + key});
+            cur = c.getContentResolver().query(Telephony.Sms.CONTENT_URI,
+                    new String[]{"_id", Telephony.Sms.ADDRESS},
+                    Telephony.Sms.DATE + " = ?", new String[]{String.valueOf(time)}, null);
+            while (cur != null && cur.moveToNext()) {
+                if (key.equals(tail(cur.getString(1)))) {
+                    removed += c.getContentResolver().delete(Telephony.Sms.CONTENT_URI,
+                            "_id = ?", new String[]{cur.getString(0)});
+                }
+            }
         } catch (Exception ignored) {
+        } finally {
+            if (cur != null) cur.close();
         }
+        return removed;
+    }
+
+    /** حذف همه‌ی پیامک‌های یک فرستنده؛ تعداد ردیف‌های حذف‌شده را برمی‌گرداند */
+    static int deleteFrom(Context c, String sender) {
+        String key = tail(sender);
+        if (key == null) return 0;
+        int removed = 0;
+        Cursor cur = null;
+        try {
+            cur = c.getContentResolver().query(Telephony.Sms.CONTENT_URI,
+                    new String[]{"_id", Telephony.Sms.ADDRESS}, null, null, null);
+            while (cur != null && cur.moveToNext()) {
+                if (key.equals(tail(cur.getString(1)))) {
+                    removed += c.getContentResolver().delete(Telephony.Sms.CONTENT_URI,
+                            "_id = ?", new String[]{cur.getString(0)});
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cur != null) cur.close();
+        }
+        return removed;
     }
 
     /** ثبت یک پیامک در پایگاه‌داده (برای دریافت و ارسال) */
