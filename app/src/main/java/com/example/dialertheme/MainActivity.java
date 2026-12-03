@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
 
     private AppTheme t;
     private FrameLayout content;
-    private final IconView[] tabIcons = new IconView[4];
-    private final TextView[] tabLabels = new TextView[4];
+    private final IconView[] tabIcons = new IconView[5];
+    private final TextView[] tabLabels = new TextView[5];
     private int tab = 0;
     private String dialNumber = "";
     private String pendingCall;
@@ -121,9 +121,9 @@ public class MainActivity extends Activity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setBackgroundColor(Ui.alpha(t.surface, 0xE6));
-        String[] names = {"مخاطبین", "شماره‌گیر", "تماس‌ها", "تنظیمات"};
-        int[] icons = {IconView.CONTACTS, IconView.KEYPAD, IconView.RECENTS, IconView.SETTINGS};
-        for (int i = 0; i < 4; i++) {
+        String[] names = {"مخاطبین", "شماره‌گیر", "تماس‌ها", "پیامک", "تنظیمات"};
+        int[] icons = {IconView.CONTACTS, IconView.KEYPAD, IconView.RECENTS, IconView.CHAT, IconView.SETTINGS};
+        for (int i = 0; i < 5; i++) {
             final int idx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -173,7 +173,7 @@ public class MainActivity extends Activity {
         showLastCrashIfAny();
         refreshRedial();
         super.onResume();
-        if (content != null && tab == 3) showTab(3);
+        if (content != null && tab == 4) showTab(4);
     }
 
     @Override
@@ -273,6 +273,7 @@ public class MainActivity extends Activity {
                 case 0: v = buildContacts(); break;
                 case 1: v = buildKeypad(); break;
                 case 2: v = buildRecents(); break;
+                case 3: v = buildSmsTab(); break;
                 default: v = safeSettings(); break;
             }
             content.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -290,7 +291,7 @@ public class MainActivity extends Activity {
             esv.addView(eb);
             content.addView(esv, new FrameLayout.LayoutParams(MATCH, MATCH));
         }
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < 5; k++) {
             boolean sel = k == i;
             tabIcons[k].setStyle(sel ? t.primary : t.text2, sel && t.neon);
             tabLabels[k].setTextColor(sel ? t.primary : t.text2);
@@ -1915,8 +1916,8 @@ public class MainActivity extends Activity {
     }
 
     /** فهرست فرستنده‌ها: هر فرستنده یک خط، با تعداد پیامک؛ با لمس، پیامک‌های او باز می‌شود */
-    private void showSmsInbox() {
-        if (smsDialog != null) smsDialog.dismiss();
+    /** فهرست پیامک‌ها به‌صورت یک نما؛ هم برای تب «پیامک» و هم برای پنجره‌ها */
+    private View buildSmsTab() {
         final JSONArray arr = SmsStore.inbox(this);
         final java.util.LinkedHashMap<String, String> senderOf = new java.util.LinkedHashMap<>();
         final java.util.LinkedHashMap<String, Integer> countOf = new java.util.LinkedHashMap<>();
@@ -1939,6 +1940,11 @@ public class MainActivity extends Activity {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(14));
+        if (!SmsStore.isDefault(this)) {
+            box.addView(Ui.text(this,
+                    "برای حذف و مسدود کردن واقعی پیامک، باید این برنامه پیامک‌رسان پیش‌فرض باشد.",
+                    14, t.primary));
+        }
         if (!has(Manifest.permission.RECEIVE_SMS)) {
             box.addView(Ui.text(this,
                     "دسترسی پیامک داده نشده است. برای دیدن و مسدود کردن پیامک‌ها باید دسترسی را فعال کنید.",
@@ -1998,9 +2004,18 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
+        return sv;
+    }
+
+    private void showSmsInbox() {
+        if (smsDialog != null) smsDialog.dismiss();
+        if (tab == 3) {
+            showTab(3);
+            return;
+        }
         smsDialog = new AlertDialog.Builder(this)
                 .setTitle("پیامک‌ها بر اساس فرستنده")
-                .setView(sv)
+                .setView(buildSmsTab())
                 .setPositiveButton("بستن", null)
                 .create();
         smsDialog.show();
