@@ -11,21 +11,45 @@ import android.service.notification.StatusBarNotification;
  */
 public class MissedCallListener extends NotificationListenerService {
 
+    /** نمونه‌ی فعال سرویس (وقتی دسترسی به اعلان‌ها روشن باشد) */
+    static MissedCallListener instance;
+
     private static final String[] DIALER_PACKAGES = {
             "com.samsung.android.incallui", "com.samsung.android.dialer", "com.android.dialer",
             "com.google.android.dialer", "com.android.server.telecom", "com.android.phone"
     };
 
     @Override
+    public void onListenerConnected() {
+        instance = this;
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        instance = null;
+    }
+
+    @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
-        if (sbn == null || sbn.getNotification() == null) return;
-        Notification n = sbn.getNotification();
-        if (Notification.CATEGORY_MISSED_CALL.equals(n.category) || isMissedFromDialer(sbn)) {
-            cancelNotification(sbn.getKey());
+        if (isMissed(sbn)) cancelNotification(sbn.getKey());
+    }
+
+    /** پاک کردن همه‌ی اعلان‌های تماس از دست رفته‌ی موجود (مثلاً وقتی تب تماس‌ها باز می‌شود) */
+    static void clearNow() {
+        MissedCallListener l = instance;
+        if (l == null) return;
+        try {
+            for (StatusBarNotification sbn : l.getActiveNotifications()) {
+                if (isMissed(sbn)) l.cancelNotification(sbn.getKey());
+            }
+        } catch (Exception ignored) {
         }
     }
 
-    private boolean isMissedFromDialer(StatusBarNotification sbn) {
+    static boolean isMissed(StatusBarNotification sbn) {
+        if (sbn == null || sbn.getNotification() == null) return false;
+        Notification n = sbn.getNotification();
+        if (Notification.CATEGORY_MISSED_CALL.equals(n.category)) return true;
         String pkg = sbn.getPackageName();
         boolean dialer = false;
         for (String d : DIALER_PACKAGES) {
@@ -35,7 +59,7 @@ public class MissedCallListener extends NotificationListenerService {
             }
         }
         if (!dialer) return false;
-        Bundle extras = sbn.getNotification().extras;
+        Bundle extras = n.extras;
         CharSequence text = extras == null ? null : extras.getCharSequence(Notification.EXTRA_TEXT);
         CharSequence title = extras == null ? null : extras.getCharSequence(Notification.EXTRA_TITLE);
         String all = ((title == null ? "" : title.toString()) + " " + (text == null ? "" : text.toString()))

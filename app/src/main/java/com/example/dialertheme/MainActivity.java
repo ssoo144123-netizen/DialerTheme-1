@@ -540,6 +540,8 @@ public class MainActivity extends Activity {
     }
 
     private void placeCall(String number) {
+        getSharedPreferences("dial", MODE_PRIVATE).edit()
+                .putString("num", number).putLong("at", System.currentTimeMillis()).remove("fail").apply();
         if (TextUtils.isEmpty(number)) return;
         if (!has(Manifest.permission.CALL_PHONE)) {
             pendingCall = number;
@@ -910,7 +912,9 @@ public class MainActivity extends Activity {
 
     private void refreshRedial() {
         if (redialBtn == null) return;
-        redialBtn.setVisibility(lastUnansweredNumber() != null ? View.VISIBLE : View.GONE);
+        boolean show = getSharedPreferences("dial", MODE_PRIVATE).getString("fail", null) != null
+                || lastUnansweredNumber() != null;
+        redialBtn.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     private void refreshActions() {
@@ -1230,7 +1234,8 @@ public class MainActivity extends Activity {
         redialBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String n = lastUnansweredNumber();
+                String n = getSharedPreferences("dial", MODE_PRIVATE).getString("fail", null);
+                if (n == null) n = lastUnansweredNumber();
                 if (n != null) placeCall(n);
                 refreshRedial();
             }
@@ -1991,7 +1996,10 @@ public class MainActivity extends Activity {
 
     /** فهرست فرستنده‌ها: هر فرستنده یک خط، با تعداد پیامک؛ با لمس، پیامک‌های او باز می‌شود */
     /** فهرست پیامک‌ها به‌صورت یک نما؛ هم برای تب «پیامک» و هم برای پنجره‌ها */
-    private View buildSmsTab() {
+    /** ردیف‌های فرستنده‌ها در فهرست، فیلترشده با متن جستجو (نام، شماره یا متن پیام) */
+    private void fillSenderRows(final LinearLayout list, final String query) {
+        list.removeAllViews();
+        final String q = query == null ? "" : query.trim().toLowerCase(Locale.getDefault());
         final JSONArray arr = SmsStore.inbox(this);
         final java.util.LinkedHashMap<String, String> senderOf = new java.util.LinkedHashMap<>();
         final java.util.LinkedHashMap<String, Integer> countOf = new java.util.LinkedHashMap<>();
@@ -2001,6 +2009,8 @@ public class MainActivity extends Activity {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
             String sender = o.optString("s");
+            if (!q.isEmpty() && !sender.toLowerCase().contains(q)
+                    && !o.optString("b").toLowerCase().contains(q)) continue;
             String key = senderKey(sender);
             if (!senderOf.containsKey(key)) {
                 senderOf.put(key, sender);
@@ -2011,6 +2021,36 @@ public class MainActivity extends Activity {
             countOf.put(key, countOf.get(key) + 1);
         }
 
+        if (senderOf.isEmpty()) {
+            list.addView(Ui.text(this, q.isEmpty() ? "هنوز پیامکی دریافت نشده است." : "نتیجه‌ای پیدا نشد.", 15, t.text2));
+        }
+        for (final String key : senderOf.keySet()) {
+            final String sender = senderOf.get(key);
+            boolean blocked = SmsStore.isBlocked(this, sender);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
+            TextView head = Ui.text(this, sender + "  (" + countOf.get(key) + " پیام)"
+                    + (blocked ? "  • مسدود" : ""), 15, t.primary);
+            TextView last = Ui.text(this, lastBody.get(key), 13, t.text2);
+            last.setMaxLines(1);
+            row.addView(head);
+            row.addView(last);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showSmsThread(sender);
+                }
+            });
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rp.topMargin = dp(8);
+            list.addView(row, rp);
+        }
+
+    }
+
+    private View buildSmsTab() {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(14));
@@ -2058,32 +2098,27 @@ public class MainActivity extends Activity {
             }
         });
         box.addView(defSms, fullTop(6));
-        if (senderOf.isEmpty()) {
-            box.addView(Ui.text(this, "هنوز پیامکی دریافت نشده است.", 15, t.text2));
-        }
-        for (final String key : senderOf.keySet()) {
-            final String sender = senderOf.get(key);
-            boolean blocked = SmsStore.isBlocked(this, sender);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
-            TextView head = Ui.text(this, sender + "  (" + countOf.get(key) + " پیام)"
-                    + (blocked ? "  • مسدود" : ""), 15, t.primary);
-            TextView last = Ui.text(this, lastBody.get(key), 13, t.text2);
-            last.setMaxLines(1);
-            row.addView(head);
-            row.addView(last);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showSmsThread(sender);
-                }
-            });
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            rp.topMargin = dp(8);
-            box.addView(row, rp);
-        }
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        fillSenderRows(list, "");
+
+        EditText searchBox = new EditText(this);
+        searchBox.setSingleLine(true);
+        searchBox.setHint("جستجو در نام، شماره یا متن پیامک");
+        searchBox.setTextColor(t.text);
+        searchBox.setHintTextColor(t.text2);
+        searchBox.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
+        searchBox.setPadding(dp(12), dp(8), dp(12), dp(8));
+        box.addView(searchBox, fullTop(8));
+        searchBox.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override public void onTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                fillSenderRows(list, e.toString());
+            }
+        });
+        box.addView(list, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
@@ -2199,6 +2234,7 @@ public class MainActivity extends Activity {
 
     /** پیامک‌ها و تماس‌های بی‌پاسخ را «خوانده‌شده» می‌کند تا آیکون بالای صفحه پاک شود */
     private void markCallsRead() {
+        MissedCallListener.clearNow();
         if (!has(Manifest.permission.READ_CALL_LOG)) return;
         if (!has(Manifest.permission.WRITE_CALL_LOG)) {
             requestPermissions(new String[]{Manifest.permission.WRITE_CALL_LOG}, 82);

@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
@@ -22,6 +23,24 @@ public class CallService extends InCallService {
 
     /** پخش آهنگ زنگ انتخابی کاربر برای تماس ورودی */
     private static MediaPlayer ringer;
+
+    private static SharedPreferences dialPrefs(android.content.Context c) {
+        return c.getSharedPreferences("dial", android.content.Context.MODE_PRIVATE);
+    }
+
+    /** تماس خروجی‌ای که بی‌پاسخ/اشغال/رد شده، برای دکمه‌ی «تکرار تماس» ثبت می‌شود */
+    static void recordUnansweredDial(android.content.Context ctx, Call c) {
+        Call.Details d = c.getDetails();
+        if (d == null || d.getConnectTimeMillis() > 0) return;
+        String num = CallManager.number(c);
+        String last = dialPrefs(ctx).getString("num", null);
+        long at = dialPrefs(ctx).getLong("at", 0L);
+        if (num == null || last == null) return;
+        String a = SmsStore.tail(num);
+        if (a == null || !a.equals(SmsStore.tail(last))) return;
+        if (System.currentTimeMillis() - at > 5 * 60 * 1000L) return;
+        dialPrefs(ctx).edit().putString("fail", last).apply();
+    }
 
     private void startCustomRing() {
         String uri = getSharedPreferences("ringer", MODE_PRIVATE).getString("uri", null);
@@ -98,6 +117,16 @@ public class CallService extends InCallService {
             return;
         }
         CallManager.add(call);
+        call.registerCallback(new Call.Callback() {
+            @Override
+            public void onStateChanged(Call c, int state) {
+                if (state == Call.STATE_ACTIVE) {
+                    dialPrefs(CallService.this).edit().remove("fail").apply();
+                } else if (state == Call.STATE_DISCONNECTED) {
+                    recordUnansweredDial(CallService.this, c);
+                }
+            }
+        });
         if (call.getState() == Call.STATE_RINGING) {
             startCustomRing();
             call.registerCallback(new Call.Callback() {
