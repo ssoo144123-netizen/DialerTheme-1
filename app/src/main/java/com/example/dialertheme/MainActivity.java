@@ -1944,7 +1944,8 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "حذف انجام نشد: اول دکمه‌ی «تنظیم به‌عنوان پیامک‌رسان پیش‌فرض» را بزنید",
                     Toast.LENGTH_LONG).show();
         } else {
-            Toast.makeText(this, "پیامی برای حذف پیدا نشد", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "حذف انجام نشد؛ اجازه‌ی نوشتن پیامک را بدهید", Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{"android.permission.WRITE_SMS"}, 86);
         }
         showSmsInbox();
     }
@@ -2009,6 +2010,7 @@ public class MainActivity extends Activity {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
             String sender = o.optString("s");
+            if (SmsStore.isBlocked(MainActivity.this, sender)) continue; // مسدودها جدا نشان داده می‌شوند
             if (!q.isEmpty() && !sender.toLowerCase().contains(q)
                     && !o.optString("b").toLowerCase().contains(q)) continue;
             String key = senderKey(sender);
@@ -2048,6 +2050,35 @@ public class MainActivity extends Activity {
             list.addView(row, rp);
         }
 
+        java.util.LinkedHashMap<String, String> blockedSenders = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String sd = o.optString("s");
+            if (SmsStore.isBlocked(MainActivity.this, sd) && !blockedSenders.containsKey(SmsStore.tail(sd))) {
+                blockedSenders.put(SmsStore.tail(sd), sd);
+            }
+        }
+        if (!blockedSenders.isEmpty()) {
+            list.addView(Ui.text(MainActivity.this, "مسدودها", 15, t.primary), fullTop(12));
+            for (final String bs : blockedSenders.values()) {
+                LinearLayout brow = new LinearLayout(MainActivity.this);
+                brow.setGravity(Gravity.CENTER_VERTICAL);
+                brow.setPadding(dp(12), dp(8), dp(12), dp(8));
+                brow.setBackground(Ui.rect(MainActivity.this, Ui.alpha(t.surface, 0xCC), 12));
+                brow.addView(Ui.text(MainActivity.this, bs, 14, t.text), new LinearLayout.LayoutParams(0, WRAP, 1f));
+                TextView unb = Ui.pill(MainActivity.this, "رفع مسدودی", t.primary, t.onPrimary);
+                unb.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        SmsStore.setBlocked(MainActivity.this, bs, false);
+                        fillSenderRows(list, query);
+                    }
+                });
+                brow.addView(unb, new LinearLayout.LayoutParams(WRAP, WRAP));
+                list.addView(brow, fullTop(6));
+            }
+        }
     }
 
     private View buildSmsTab() {
@@ -2077,7 +2108,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS,
-                            Manifest.permission.SEND_SMS}, 81);
+                            Manifest.permission.SEND_SMS, "android.permission.WRITE_SMS"}, 81);
                 }
             });
             box.addView(give, fullTop(6));
@@ -2217,6 +2248,23 @@ public class MainActivity extends Activity {
         }
 
         ScrollView sv = new ScrollView(this);
+        if (tab == 3) {
+            // داخل تب پیامک: همان صفحه عوض می‌شود (بدون پنجره‌ی جدا، تا خطای توکن پنجره پیش نیاید)
+            TextView back = Ui.pill(this, "← فهرست پیامک‌ها", t.surface, t.text);
+            back.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showTab(3);
+                }
+            });
+            LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
+            bp2.setMargins(0, 0, 0, dp(6));
+            box.addView(back, 0, bp2);
+            sv.addView(box);
+            content.removeAllViews();
+            content.addView(sv, new FrameLayout.LayoutParams(MATCH, MATCH));
+            return;
+        }
         sv.addView(box);
         smsDialog = new AlertDialog.Builder(this)
                 .setTitle(sender)
