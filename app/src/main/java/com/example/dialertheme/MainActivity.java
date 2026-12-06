@@ -2231,7 +2231,15 @@ public class MainActivity extends Activity {
             row.setPadding(dp(12), dp(8), dp(12), dp(8));
             row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
             row.addView(Ui.text(this, jalaliDateTime(o.optLong("t")), 12, t.text2));
-            row.addView(Ui.text(this, o.optString("b"), 15, t.text));
+            TextView msgText = Ui.text(this, o.optString("b"), 15, t.text);
+            msgText.setTextIsSelectable(true);
+            msgText.setLinkTextColor(t.primary);
+            // لینک‌ها و آدرس‌های داخل پیامک قابل لمس و باز شدن باشند
+            android.text.util.Linkify.addLinks(msgText,
+                    android.text.util.Linkify.WEB_URLS | android.text.util.Linkify.PHONE_NUMBERS
+                            | android.text.util.Linkify.EMAIL_ADDRESSES);
+            msgText.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            row.addView(msgText);
             TextView oneDel = Ui.pill(this, "🗑 حذف این پیام", t.surface, t.text);
             oneDel.setOnClickListener(new View.OnClickListener() {
                 @Override
