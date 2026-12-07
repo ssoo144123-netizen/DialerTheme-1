@@ -226,6 +226,11 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         if (i == null || i.getBooleanExtra("handled", false)) return;
+        if (i.hasExtra("open_tab")) {
+            tab = i.getIntExtra("open_tab", 0);
+            i.putExtra("handled", true);
+            return;
+        }
         Uri d = i.getData();
         if (d != null && "tel".equals(d.getScheme())) {
             dialNumber = Uri.decode(d.getSchemeSpecificPart());
