@@ -78,7 +78,8 @@ public class MainActivity extends Activity {
     private TextView unblockBtn;   // «رفع مسدودی» داخل شماره‌گیر
     private TextView speedHint;    // نمایش خانه‌ی شماره‌گیر سریع (مثلاً *10)
     private TextView speedDelBtn;  // حذف خانه‌ی انتخاب‌شده از خود شماره‌گیر
-    private TextView smsPickBtn, waPickBtn, historyPickBtn; // پیامک و واتساپ و سوابق از خود شماره‌گیر
+    private TextView smsPickBtn, waPickBtn; // پیامک و واتساپ از خود شماره‌گیر
+    private LinearLayout suggestBox;        // پیشنهاد شماره‌های ذخیره‌شده/تماس‌گرفته‌شده هنگام تایپ
     private TextView redialBtn;    // تکرار تماس بعد از اشغالی یا عدم پاسخ
     private TextView addSpeedBtn;  // افزودن شماره‌ی وارد‌شده به یک خانه‌ی سریع
 
@@ -899,6 +900,83 @@ public class MainActivity extends Activity {
         if (dialDisplay != null) dialDisplay.setText(colorize(dialNumber));
         refreshUnblock();
         refreshSpeedHint();
+        refreshSuggestions();
+    }
+
+    /** وقتی شماره تایپ می‌شود، شماره‌های مطابق از دفترچه و تاریخچه‌ی تماس پیشنهاد می‌شوند */
+    private void refreshSuggestions() {
+        if (suggestBox == null) return;
+        suggestBox.removeAllViews();
+        String digits = dialNumber.replaceAll("[^0-9]", "");
+        if (digits.length() < 2 || SmsStore.tail(digits) == null) {
+            suggestBox.setVisibility(View.GONE);
+            return;
+        }
+        final java.util.LinkedHashMap<String, String[]> found = new java.util.LinkedHashMap<>();
+        Cursor cur = null;
+        try {
+            if (has(Manifest.permission.READ_CONTACTS)) {
+                cur = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER,
+                                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME},
+                        ContactsContract.CommonDataKinds.Phone.NUMBER + " LIKE ?",
+                        new String[]{"%" + digits + "%"}, null);
+                while (cur != null && cur.moveToNext() && found.size() < 6) {
+                    addSuggestion(found, cur.getString(0), cur.getString(1));
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cur != null) cur.close();
+        }
+        cur = null;
+        try {
+            if (has(Manifest.permission.READ_CALL_LOG) && found.size() < 6) {
+                cur = getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                        new String[]{CallLog.Calls.NUMBER},
+                        CallLog.Calls.NUMBER + " LIKE ?", new String[]{"%" + digits + "%"},
+                        CallLog.Calls.DATE + " DESC");
+                while (cur != null && cur.moveToNext() && found.size() < 6) {
+                    addSuggestion(found, cur.getString(0), null);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cur != null) cur.close();
+        }
+        if (found.isEmpty()) {
+            suggestBox.setVisibility(View.GONE);
+            return;
+        }
+        for (String[] entry : found.values()) {
+            final String number = entry[0];
+            String label = (entry[1] != null && !entry[1].isEmpty()) ? entry[1] + "  " + number : number;
+            TextView pill = Ui.pill(this, label, t.surface, t.text);
+            pill.setTextSize(13);
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dialNumber = number;
+                    updateDial();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            lp.setMargins(0, dp(3), 0, dp(3));
+            suggestBox.addView(pill, lp);
+        }
+        suggestBox.setVisibility(View.VISIBLE);
+    }
+
+    private void addSuggestion(java.util.Map<String, String[]> found, String number, String name) {
+        if (number == null) return;
+        String key = SmsStore.tail(number);
+        if (key == null) return;
+        String[] existing = found.get(key);
+        if (existing == null) {
+            found.put(key, new String[]{number.trim(), name});
+        } else if (existing[1] == null && name != null) {
+            existing[1] = name;
+        }
     }
 
     /** شماره‌ی آخرین تماسی که بی‌پاسخ، اشغال یا رد شده (یا null) */
@@ -937,7 +1015,6 @@ public class MainActivity extends Activity {
         boolean plain = dialNumber.matches("[0-9+]{2,}");
         smsPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
         waPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
-        if (historyPickBtn != null) historyPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
     }
 
     private void refreshSpeedHint() {
@@ -1222,6 +1299,12 @@ public class MainActivity extends Activity {
         speedHint.setGravity(Gravity.CENTER);
         box.addView(speedHint, new LinearLayout.LayoutParams(MATCH, WRAP));
 
+        suggestBox = new LinearLayout(this);
+        suggestBox.setOrientation(LinearLayout.VERTICAL);
+        suggestBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        suggestBox.setVisibility(View.GONE);
+        box.addView(suggestBox, new LinearLayout.LayoutParams(MATCH, WRAP));
+
         speedDelBtn = Ui.pill(this, "حذف خانه", t.surface, t.text);
         speedDelBtn.setVisibility(View.GONE);
         speedDelBtn.setOnClickListener(new View.OnClickListener() {
@@ -1330,14 +1413,7 @@ public class MainActivity extends Activity {
         actions.setGravity(Gravity.CENTER);
         smsPickBtn = Ui.pill(this, "پیامک", t.surface, t.text);
         waPickBtn = Ui.pill(this, "واتساپ", t.primary, t.onPrimary);
-        historyPickBtn = Ui.pill(this, "سوابق", t.surface, t.text);
-        historyPickBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showNumberHistory(dialNumber);
-            }
-        });
-        for (TextView b : new TextView[]{redialBtn, speedDelBtn, smsPickBtn, waPickBtn, historyPickBtn}) {
+        for (TextView b : new TextView[]{redialBtn, speedDelBtn, smsPickBtn, waPickBtn}) {
             b.setTextSize(11);
             b.setPadding(dp(8), dp(3), dp(8), dp(3));
             b.setVisibility(View.GONE);
