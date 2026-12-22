@@ -908,7 +908,7 @@ public class MainActivity extends Activity {
         if (suggestBox == null) return;
         suggestBox.removeAllViews();
         String digits = dialNumber.replaceAll("[^0-9]", "");
-        if (digits.length() < 2 || SmsStore.tail(digits) == null) {
+        if (!dialNumber.matches("[0-9+]{2,}") || digits.length() < 2 || SmsStore.tail(digits) == null) {
             suggestBox.setVisibility(View.GONE);
             return;
         }
@@ -1057,6 +1057,12 @@ public class MainActivity extends Activity {
     }
 
     /** نام مخاطبی که این شماره را دارد (رشته‌ی خالی اگر پیدا نشد) */
+    /** نام مخاطب (اگر در دفترچه باشد) همراه شماره؛ وگرنه فقط شماره */
+    private String contactLabel(String number) {
+        String name = lookupDisplayName(number);
+        return (name == null || name.isEmpty()) ? number : name + "  " + number;
+    }
+
     private String lookupDisplayName(String number) {
         if (!has(Manifest.permission.READ_CONTACTS)) return "";
         Cursor cur = null;
@@ -2141,7 +2147,8 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
             row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
-            TextView head = Ui.text(this, sender + "  (" + countOf.get(key) + " پیام)"
+            String shown = contactLabel(sender);
+            TextView head = Ui.text(this, shown + "  (" + countOf.get(key) + " پیام)"
                     + (blocked ? "  • مسدود" : ""), 15, t.primary);
             TextView last = Ui.text(this, lastBody.get(key), 13, t.text2);
             last.setMaxLines(1);
@@ -2287,6 +2294,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(14));
 
+        box.addView(Ui.text(this, contactLabel(sender), 18, t.primary), fullTop(4));
         LinearLayout actRow = new LinearLayout(this);
         actRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView act = Ui.pill(this, blocked ? "رفع مسدودی" : "مسدود کردن این فرستنده",
@@ -2323,6 +2331,16 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
         rp2.setMarginStart(dp(8));
         actRow.addView(reply, rp2);
+        TextView callBtn = Ui.pill(this, "📞 تماس", t.primary, t.onPrimary);
+        callBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                placeCall(sender);
+            }
+        });
+        LinearLayout.LayoutParams cp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
+        cp2.setMarginStart(dp(8));
+        actRow.addView(callBtn, cp2);
         box.addView(actRow, new LinearLayout.LayoutParams(MATCH, WRAP));
         box.addView(Ui.text(this,
                 blocked ? "وضعیت: مسدود (پیامک‌های جدید این فرستنده پنهان می‌شوند)" : "وضعیت: باز",
