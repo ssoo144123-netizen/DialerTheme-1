@@ -59,6 +59,7 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         open.putExtra("open_tab", 3); // تب پیامک
+        open.putExtra("open_sender", sender); // گفتگوی همین فرستنده
         int flags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getActivity(ctx, 0, open, flags);

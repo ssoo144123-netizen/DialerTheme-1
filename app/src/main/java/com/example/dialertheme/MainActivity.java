@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
     private TextView unblockBtn;   // «رفع مسدودی» داخل شماره‌گیر
     private TextView speedHint;    // نمایش خانه‌ی شماره‌گیر سریع (مثلاً *10)
     private TextView speedDelBtn;  // حذف خانه‌ی انتخاب‌شده از خود شماره‌گیر
-    private TextView smsPickBtn, waPickBtn; // پیامک و واتساپ از خود شماره‌گیر
+    private TextView smsPickBtn, waPickBtn, historyPickBtn; // پیامک و واتساپ و سوابق از خود شماره‌گیر
     private TextView redialBtn;    // تکرار تماس بعد از اشغالی یا عدم پاسخ
     private TextView addSpeedBtn;  // افزودن شماره‌ی وارد‌شده به یک خانه‌ی سریع
 
@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
         requestMissingPermissions();
         handleIntent(getIntent());
         showTab(tab);
+        openPendingSms();
     }
 
     @Override
@@ -166,6 +167,7 @@ public class MainActivity extends Activity {
         setIntent(i);
         handleIntent(i);
         showTab(tab);
+        openPendingSms();
     }
 
     @Override
@@ -228,6 +230,7 @@ public class MainActivity extends Activity {
         if (i == null || i.getBooleanExtra("handled", false)) return;
         if (i.hasExtra("open_tab")) {
             tab = i.getIntExtra("open_tab", 0);
+            pendingSmsSender = i.getStringExtra("open_sender");
             i.putExtra("handled", true);
             return;
         }
@@ -271,6 +274,13 @@ public class MainActivity extends Activity {
 
     private void showTab(int i) {
         tab = i;
+        View focused = getCurrentFocus();
+        if (focused != null) {
+            focused.clearFocus();
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+        }
         content.removeAllViews();
         View v;
         try {
@@ -927,6 +937,7 @@ public class MainActivity extends Activity {
         boolean plain = dialNumber.matches("[0-9+]{2,}");
         smsPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
         waPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
+        if (historyPickBtn != null) historyPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
     }
 
     private void refreshSpeedHint() {
@@ -1319,7 +1330,14 @@ public class MainActivity extends Activity {
         actions.setGravity(Gravity.CENTER);
         smsPickBtn = Ui.pill(this, "پیامک", t.surface, t.text);
         waPickBtn = Ui.pill(this, "واتساپ", t.primary, t.onPrimary);
-        for (TextView b : new TextView[]{redialBtn, speedDelBtn, smsPickBtn, waPickBtn}) {
+        historyPickBtn = Ui.pill(this, "سوابق", t.surface, t.text);
+        historyPickBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showNumberHistory(dialNumber);
+            }
+        });
+        for (TextView b : new TextView[]{redialBtn, speedDelBtn, smsPickBtn, waPickBtn, historyPickBtn}) {
             b.setTextSize(11);
             b.setPadding(dp(8), dp(3), dp(8), dp(3));
             b.setVisibility(View.GONE);
@@ -1841,6 +1859,15 @@ public class MainActivity extends Activity {
             grid.addView(line);
         }
         return grid;
+    }
+
+    private String pendingSmsSender;  // فرستنده‌ای که باید مستقیم باز شود (از اعلان)
+
+    private void openPendingSms() {
+        if (pendingSmsSender == null) return;
+        String sender = pendingSmsSender;
+        pendingSmsSender = null;
+        showSmsThread(sender);
     }
 
     private AlertDialog smsDialog;   // پنجره‌ی پیامک‌ها؛ بعد از هر تغییر بازسازی می‌شود
@@ -2524,6 +2551,15 @@ public class MainActivity extends Activity {
         // custom colors (ready-made themes removed)
     }
     private void sec2(LinearLayout box) {
+        box.addView(Ui.text(this, "تم‌های آماده", 14, t.text2));
+        String[] names = new String[AppTheme.ALL.length];
+        for (int i = 0; i < names.length; i++) names[i] = AppTheme.ALL[i].name;
+        box.addView(chipRow(names, AppTheme.index(this), new Pick() {
+            @Override
+            public void on(int idx) {
+                AppTheme.setCurrent(MainActivity.this, idx);
+            }
+        }), fullTop(4));
         box.addView(Ui.text(this, "پس‌زمینه", 14, t.text2));
         box.addView(swatchGrid(0, t.bg), fullTop(4));
         box.addView(Ui.text(this, "رنگ اصلی", 14, t.text2));
