@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
 
     private AppTheme t;
     private FrameLayout content;
-    private final IconView[] tabIcons = new IconView[5];
-    private final TextView[] tabLabels = new TextView[5];
+    private final IconView[] tabIcons = new IconView[4];
+    private final TextView[] tabLabels = new TextView[4];
     private int tab = 0;
     private String dialNumber = "";
     private String pendingCall;
@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
     private TextView unblockBtn;   // «رفع مسدودی» داخل شماره‌گیر
     private TextView speedHint;    // نمایش خانه‌ی شماره‌گیر سریع (مثلاً *10)
     private TextView speedDelBtn;  // حذف خانه‌ی انتخاب‌شده از خود شماره‌گیر
-    private TextView smsPickBtn, waPickBtn; // پیامک و واتساپ از خود شماره‌گیر
+    private TextView waPickBtn; // پیامک و واتساپ از خود شماره‌گیر
     private LinearLayout suggestBox;        // پیشنهاد شماره‌های ذخیره‌شده/تماس‌گرفته‌شده هنگام تایپ
     private TextView redialBtn;    // تکرار تماس بعد از اشغالی یا عدم پاسخ
     private TextView addSpeedBtn;  // افزودن شماره‌ی وارد‌شده به یک خانه‌ی سریع
@@ -122,9 +122,9 @@ public class MainActivity extends Activity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setBackgroundColor(Ui.alpha(t.surface, 0xE6));
-        String[] names = {"مخاطبین", "شماره‌گیر", "تماس‌ها", "پیامک", "تنظیمات"};
-        int[] icons = {IconView.CONTACTS, IconView.KEYPAD, IconView.RECENTS, IconView.CHAT, IconView.SETTINGS};
-        for (int i = 0; i < 5; i++) {
+        String[] names = {"مخاطبین", "شماره‌گیر", "تماس‌ها", "تنظیمات"};
+        int[] icons = {IconView.CONTACTS, IconView.KEYPAD, IconView.RECENTS, IconView.SETTINGS};
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -152,7 +152,6 @@ public class MainActivity extends Activity {
         requestMissingPermissions();
         handleIntent(getIntent());
         showTab(tab);
-        openPendingSms();
     }
 
     @Override
@@ -168,7 +167,6 @@ public class MainActivity extends Activity {
         setIntent(i);
         handleIntent(i);
         showTab(tab);
-        openPendingSms();
     }
 
     @Override
@@ -176,7 +174,7 @@ public class MainActivity extends Activity {
         showLastCrashIfAny();
         refreshRedial();
         super.onResume();
-        if (content != null && tab == 4) showTab(4);
+        if (content != null && tab == 3) showTab(3);
     }
 
     @Override
@@ -229,12 +227,6 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         if (i == null || i.getBooleanExtra("handled", false)) return;
-        if (i.hasExtra("open_tab")) {
-            tab = i.getIntExtra("open_tab", 0);
-            pendingSmsSender = i.getStringExtra("open_sender");
-            i.putExtra("handled", true);
-            return;
-        }
         Uri d = i.getData();
         if (d != null && "tel".equals(d.getScheme())) {
             dialNumber = Uri.decode(d.getSchemeSpecificPart());
@@ -252,15 +244,6 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int rc, String[] perms, int[] results) {
         super.onRequestPermissionsResult(rc, perms, results);
-        if (rc == 81) {
-            if (has(Manifest.permission.RECEIVE_SMS)) {
-                Toast.makeText(this, "دسترسی پیامک فعال شد", Toast.LENGTH_SHORT).show();
-                showSmsInbox();
-            } else {
-                Toast.makeText(this, "بدون دسترسی پیامک، پیامکی دریافت نمی‌شود", Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
         if (rc == 82 && !has(Manifest.permission.WRITE_CALL_LOG)) {
             Toast.makeText(this, "برای پاک شدن علامت تماس از دست رفته، دسترسی تاریخچه‌ی تماس را بدهید",
                     Toast.LENGTH_LONG).show();
@@ -289,7 +272,6 @@ public class MainActivity extends Activity {
                 case 0: v = buildContacts(); break;
                 case 1: v = buildKeypad(); break;
                 case 2: v = buildRecents(); break;
-                case 3: v = buildSmsTab(); break;
                 default: v = safeSettings(); break;
             }
             content.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -307,7 +289,7 @@ public class MainActivity extends Activity {
             esv.addView(eb);
             content.addView(esv, new FrameLayout.LayoutParams(MATCH, MATCH));
         }
-        for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < 4; k++) {
             boolean sel = k == i;
             tabIcons[k].setStyle(sel ? t.primary : t.text2, sel && t.neon);
             tabLabels[k].setTextColor(sel ? t.primary : t.text2);
@@ -909,7 +891,7 @@ public class MainActivity extends Activity {
         suggestBox.removeAllViews();
         String digits = dialNumber.replaceAll("[^0-9]", "");
         if (!dialNumber.matches("[0-9+]{2,}") || digits.length() < 2 || SmsStore.tail(digits) == null) {
-            suggestBox.setVisibility(View.GONE);
+            suggestBox.setVisibility(View.INVISIBLE);
             return;
         }
         final java.util.LinkedHashMap<String, String[]> found = new java.util.LinkedHashMap<>();
@@ -945,7 +927,7 @@ public class MainActivity extends Activity {
             if (cur != null) cur.close();
         }
         if (found.isEmpty()) {
-            suggestBox.setVisibility(View.GONE);
+            suggestBox.setVisibility(View.INVISIBLE);
             return;
         }
         for (String[] entry : found.values()) {
@@ -961,7 +943,7 @@ public class MainActivity extends Activity {
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-            lp.setMargins(0, dp(3), 0, dp(3));
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             suggestBox.addView(pill, lp);
         }
         suggestBox.setVisibility(View.VISIBLE);
@@ -1007,14 +989,13 @@ public class MainActivity extends Activity {
         if (redialBtn == null) return;
         boolean show = getSharedPreferences("dial", MODE_PRIVATE).getString("fail", null) != null
                 || lastUnansweredNumber() != null;
-        redialBtn.setVisibility(show ? View.VISIBLE : View.GONE);
+        redialBtn.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void refreshActions() {
-        if (smsPickBtn == null) return;
+        if (waPickBtn == null) return;
         boolean plain = dialNumber.matches("[0-9+]{2,}");
-        smsPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
-        waPickBtn.setVisibility(plain ? View.VISIBLE : View.GONE);
+        waPickBtn.setVisibility(plain ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void refreshSpeedHint() {
@@ -1022,15 +1003,15 @@ public class MainActivity extends Activity {
         if (speedHint == null) return;
         String slot = speedSlotFromDial(dialNumber);
         boolean plainNumber = dialNumber.matches("[0-9+]{2,}");
-        if (addSpeedBtn != null) addSpeedBtn.setVisibility(plainNumber ? View.VISIBLE : View.GONE);
+        if (addSpeedBtn != null) addSpeedBtn.setVisibility(plainNumber ? View.VISIBLE : View.INVISIBLE);
         if (slot == null) {
             speedHint.setText("");
-            if (speedDelBtn != null) speedDelBtn.setVisibility(View.GONE);
+            if (speedDelBtn != null) speedDelBtn.setVisibility(View.INVISIBLE);
             return;
         }
         String n = speedNumber(Integer.parseInt(slot));
         speedHint.setText("خانه‌ی " + slot + ": " + (n.isEmpty() ? "خالی است" : n));
-        if (speedDelBtn != null) speedDelBtn.setVisibility(n.isEmpty() ? View.GONE : View.VISIBLE);
+        if (speedDelBtn != null) speedDelBtn.setVisibility(n.isEmpty() ? View.INVISIBLE : View.VISIBLE);
     }
 
     /** {نام، شماره‌ی ذخیره‌شده در دفترچه} برای این شماره؛ نام خالی یعنی در مخاطبین نیست */
@@ -1170,7 +1151,7 @@ public class MainActivity extends Activity {
 
     private void refreshUnblock() {
         if (unblockBtn == null) return;
-        unblockBtn.setVisibility(blockedKeyFor(dialNumber) != null ? View.VISIBLE : View.GONE);
+        unblockBtn.setVisibility(blockedKeyFor(dialNumber) != null ? View.VISIBLE : View.INVISIBLE);
     }
 
     private static int mix(int a, int b, float f) {
@@ -1286,7 +1267,7 @@ public class MainActivity extends Activity {
         box.addView(dialDisplay, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         unblockBtn = Ui.pill(this, "رفع مسدودی این شماره", t.primary, t.onPrimary);
-        unblockBtn.setVisibility(View.GONE);
+        unblockBtn.setVisibility(View.INVISIBLE);
         unblockBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1302,17 +1283,21 @@ public class MainActivity extends Activity {
         refreshUnblock();
 
         speedHint = Ui.text(this, "", 15, t.primary);
+        speedHint.setMinHeight(dp(24));
         speedHint.setGravity(Gravity.CENTER);
         box.addView(speedHint, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         suggestBox = new LinearLayout(this);
-        suggestBox.setOrientation(LinearLayout.VERTICAL);
-        suggestBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        suggestBox.setVisibility(View.GONE);
-        box.addView(suggestBox, new LinearLayout.LayoutParams(MATCH, WRAP));
+        suggestBox.setOrientation(LinearLayout.HORIZONTAL);
+        suggestBox.setGravity(Gravity.CENTER_VERTICAL);
+        suggestBox.setVisibility(View.INVISIBLE);
+        android.widget.HorizontalScrollView sugScroll = new android.widget.HorizontalScrollView(this);
+        sugScroll.setHorizontalScrollBarEnabled(false);
+        sugScroll.addView(suggestBox);
+        box.addView(sugScroll, new LinearLayout.LayoutParams(MATCH, dp(44)));
 
         speedDelBtn = Ui.pill(this, "حذف خانه", t.surface, t.text);
-        speedDelBtn.setVisibility(View.GONE);
+        speedDelBtn.setVisibility(View.INVISIBLE);
         speedDelBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1326,7 +1311,7 @@ public class MainActivity extends Activity {
         });
 
         addSpeedBtn = Ui.pill(this, "ذخیره", t.primary, t.onPrimary);
-        addSpeedBtn.setVisibility(View.GONE);
+        addSpeedBtn.setVisibility(View.INVISIBLE);
         addSpeedBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1335,7 +1320,7 @@ public class MainActivity extends Activity {
         });
 
         redialBtn = Ui.pill(this, "تکرار", t.primary, t.onPrimary);
-        redialBtn.setVisibility(View.GONE);
+        redialBtn.setVisibility(View.INVISIBLE);
         redialBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1383,9 +1368,13 @@ public class MainActivity extends Activity {
                         launchContactPicker();
                     } else {
                         placeCall(target);
+                        dialNumber = "";
+                        updateDial();
                     }
                 } else {
                     placeCall(dialNumber);
+                    dialNumber = "";
+                    updateDial();
                 }
             }
         });
@@ -1417,29 +1406,15 @@ public class MainActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
-        smsPickBtn = Ui.pill(this, "پیامک", t.surface, t.text);
         waPickBtn = Ui.pill(this, "واتساپ", t.primary, t.onPrimary);
-        for (TextView b : new TextView[]{redialBtn, speedDelBtn, smsPickBtn, waPickBtn}) {
+        for (TextView b : new TextView[]{redialBtn, speedDelBtn, waPickBtn}) {
             b.setTextSize(11);
             b.setPadding(dp(8), dp(3), dp(8), dp(3));
-            b.setVisibility(View.GONE);
+            b.setVisibility(View.INVISIBLE);
             LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(WRAP, WRAP);
             ap.setMargins(dp(3), dp(4), dp(3), dp(4));
             actions.addView(b, ap);
         }
-        smsPickBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String[] found = lookupContact(dialNumber);
-                if (found[0].isEmpty()) {
-                    Toast.makeText(MainActivity.this,
-                            "این شماره در مخاطبین نیست؛ اول آن را ذخیره کنید", Toast.LENGTH_LONG).show();
-                    openSaveToContacts(dialNumber);
-                } else {
-                    sendSms(found[1]);
-                }
-            }
-        });
         waPickBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1462,7 +1437,7 @@ public class MainActivity extends Activity {
 
     private static class RecentHolder {
         IconView icon;
-        TextView title, sub, unblock, rSms, rCall, rHist;
+        TextView title, sub, unblock, rCall, rHist;
     }
 
     // ---------------------------------------------------------- گزارش تماس‌ها
@@ -1705,17 +1680,6 @@ public class MainActivity extends Activity {
         rp.gravity = Gravity.CENTER_HORIZONTAL;
         rp.setMargins(dp(14), dp(8), dp(14), dp(8));
         wrap.addView(rep, rp);
-        TextView smsOpen = Ui.pill(this, "💬 پیامک‌ها", t.primary, t.onPrimary);
-        smsOpen.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showSmsInbox();
-            }
-        });
-        LinearLayout.LayoutParams soP = new LinearLayout.LayoutParams(WRAP, WRAP);
-        soP.gravity = Gravity.CENTER_HORIZONTAL;
-        soP.setMargins(dp(14), dp(8), dp(14), 0);
-        wrap.addView(smsOpen, soP);
 
         final EditText search = new EditText(this);
         search.setSingleLine(true);
@@ -1807,9 +1771,8 @@ public class MainActivity extends Activity {
                 col.addView(h.sub);
                 LinearLayout itemRow = new LinearLayout(MainActivity.this);
                 itemRow.setGravity(Gravity.START);
-                h.rSms = Ui.pill(MainActivity.this, "پیامک", t.surface, t.text);
                 h.rCall = Ui.pill(MainActivity.this, "تماس", t.primary, t.onPrimary);
-                for (TextView b : new TextView[]{h.rSms, h.rCall}) {
+                for (TextView b : new TextView[]{h.rCall}) {
                     b.setTextSize(11);
                     b.setPadding(dp(8), dp(3), dp(8), dp(3));
                     LinearLayout.LayoutParams ip2 = new LinearLayout.LayoutParams(WRAP, WRAP);
@@ -1858,12 +1821,6 @@ public class MainActivity extends Activity {
             h.title.setTextColor(missed ? AppTheme.RED : t.text);
             h.sub.setText(sub);
             final String recNum = r.number;
-            h.rSms.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (recNum != null && !recNum.isEmpty()) sendSms(lookupContact(recNum)[1]);
-                }
-            });
             h.rHist.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1943,16 +1900,8 @@ public class MainActivity extends Activity {
         return grid;
     }
 
-    private String pendingSmsSender;  // فرستنده‌ای که باید مستقیم باز شود (از اعلان)
 
-    private void openPendingSms() {
-        if (pendingSmsSender == null) return;
-        String sender = pendingSmsSender;
-        pendingSmsSender = null;
-        showSmsThread(sender);
-    }
 
-    private AlertDialog smsDialog;   // پنجره‌ی پیامک‌ها؛ بعد از هر تغییر بازسازی می‌شود
 
     /** هر خطای کشنده را در حافظه ذخیره می‌کند تا دفعه‌ی بعد نشان داده شود */
     private void installCrashRecorder() {
@@ -2050,39 +1999,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** پیام درست بر اساس نتیجه‌ی واقعی حذف */
-    private void deleteResultToast(int removed) {
-        if (removed > 0) {
-            Toast.makeText(this, "حذف شد (" + removed + " پیام)", Toast.LENGTH_SHORT).show();
-        } else if (!SmsStore.isDefault(this)) {
-            Toast.makeText(this, "حذف انجام نشد: اول دکمه‌ی «تنظیم به‌عنوان پیامک‌رسان پیش‌فرض» را بزنید",
-                    Toast.LENGTH_LONG).show();
-        } else {
-            Toast.makeText(this, "حذف انجام نشد؛ اجازه‌ی نوشتن پیامک را بدهید", Toast.LENGTH_LONG).show();
-            requestPermissions(new String[]{"android.permission.WRITE_SMS"}, 86);
-        }
-        showSmsInbox();
-    }
 
-    /** درخواست تبدیل برنامه به پیامک‌رسان پیش‌فرض (لازم برای دریافت و حذف واقعی پیامک) */
-    private void requestDefaultSms() {
-        try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
-                if (rm != null && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) {
-                    startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS), 83);
-                } else {
-                    Toast.makeText(this, "این برنامه از قبل پیامک‌رسان پیش‌فرض است", Toast.LENGTH_SHORT).show();
-                }
-            } else {
-                Intent i = new Intent(android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT);
-                i.putExtra(android.provider.Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, getPackageName());
-                startActivity(i);
-            }
-        } catch (Exception e) {
-            Toast.makeText(this, "تغییر پیامک‌رسان پیش‌فرض ممکن نشد", Toast.LENGTH_SHORT).show();
-        }
-    }
 
     /** آیا این برنامه دسترسی به اعلان‌ها را دارد؟ */
     private boolean isNotifListenerEnabled() {
@@ -2111,308 +2028,9 @@ public class MainActivity extends Activity {
 
     /** فهرست فرستنده‌ها: هر فرستنده یک خط، با تعداد پیامک؛ با لمس، پیامک‌های او باز می‌شود */
     /** فهرست پیامک‌ها به‌صورت یک نما؛ هم برای تب «پیامک» و هم برای پنجره‌ها */
-    /** ردیف‌های فرستنده‌ها در فهرست، فیلترشده با متن جستجو (نام، شماره یا متن پیام) */
-    private void fillSenderRows(final LinearLayout list, final String query) {
-        list.removeAllViews();
-        final String q = query == null ? "" : query.trim().toLowerCase(Locale.getDefault());
-        final JSONArray arr = SmsStore.inbox(this);
-        final java.util.LinkedHashMap<String, String> senderOf = new java.util.LinkedHashMap<>();
-        final java.util.LinkedHashMap<String, Integer> countOf = new java.util.LinkedHashMap<>();
-        final java.util.LinkedHashMap<String, String> lastBody = new java.util.LinkedHashMap<>();
-        final java.util.LinkedHashMap<String, Long> lastTime = new java.util.LinkedHashMap<>();
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null) continue;
-            String sender = o.optString("s");
-            if (SmsStore.isBlocked(MainActivity.this, sender)) continue; // مسدودها جدا نشان داده می‌شوند
-            if (!q.isEmpty() && !sender.toLowerCase().contains(q)
-                    && !o.optString("b").toLowerCase().contains(q)) continue;
-            String key = senderKey(sender);
-            if (!senderOf.containsKey(key)) {
-                senderOf.put(key, sender);
-                countOf.put(key, 0);
-                lastBody.put(key, o.optString("b"));
-                lastTime.put(key, o.optLong("t"));
-            }
-            countOf.put(key, countOf.get(key) + 1);
-        }
 
-        if (senderOf.isEmpty()) {
-            list.addView(Ui.text(this, q.isEmpty() ? "هنوز پیامکی دریافت نشده است." : "نتیجه‌ای پیدا نشد.", 15, t.text2));
-        }
-        for (final String key : senderOf.keySet()) {
-            final String sender = senderOf.get(key);
-            boolean blocked = SmsStore.isBlocked(this, sender);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
-            String shown = contactLabel(sender);
-            TextView head = Ui.text(this, shown + "  (" + countOf.get(key) + " پیام)"
-                    + (blocked ? "  • مسدود" : ""), 15, t.primary);
-            TextView last = Ui.text(this, lastBody.get(key), 13, t.text2);
-            last.setMaxLines(1);
-            row.addView(head);
-            row.addView(last);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showSmsThread(sender);
-                }
-            });
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            rp.topMargin = dp(8);
-            list.addView(row, rp);
-        }
 
-        java.util.LinkedHashMap<String, String> blockedSenders = new java.util.LinkedHashMap<>();
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null) continue;
-            String sd = o.optString("s");
-            if (SmsStore.isBlocked(MainActivity.this, sd) && !blockedSenders.containsKey(SmsStore.tail(sd))) {
-                blockedSenders.put(SmsStore.tail(sd), sd);
-            }
-        }
-        if (!blockedSenders.isEmpty()) {
-            list.addView(Ui.text(MainActivity.this, "مسدودها", 15, t.primary), fullTop(12));
-            for (final String bs : blockedSenders.values()) {
-                LinearLayout brow = new LinearLayout(MainActivity.this);
-                brow.setGravity(Gravity.CENTER_VERTICAL);
-                brow.setPadding(dp(12), dp(8), dp(12), dp(8));
-                brow.setBackground(Ui.rect(MainActivity.this, Ui.alpha(t.surface, 0xCC), 12));
-                brow.addView(Ui.text(MainActivity.this, bs, 14, t.text), new LinearLayout.LayoutParams(0, WRAP, 1f));
-                TextView unb = Ui.pill(MainActivity.this, "رفع مسدودی", t.primary, t.onPrimary);
-                unb.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        SmsStore.setBlocked(MainActivity.this, bs, false);
-                        fillSenderRows(list, query);
-                    }
-                });
-                brow.addView(unb, new LinearLayout.LayoutParams(WRAP, WRAP));
-                list.addView(brow, fullTop(6));
-            }
-        }
-    }
 
-    private View buildSmsTab() {
-        final LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(14), dp(10), dp(14), dp(14));
-        TextView compose = Ui.pill(this, "✏ نوشتن پیامک جدید", t.primary, t.onPrimary);
-        compose.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, SmsSendActivity.class));
-            }
-        });
-        box.addView(compose, fullTop(4));
-        if (!SmsStore.isDefault(this)) {
-            box.addView(Ui.text(this,
-                    "برای حذف و مسدود کردن واقعی پیامک، باید این برنامه پیامک‌رسان پیش‌فرض باشد.",
-                    14, t.primary));
-        }
-        if (!has(Manifest.permission.RECEIVE_SMS) || !has(Manifest.permission.SEND_SMS)
-                || !has(Manifest.permission.READ_SMS)) {
-            box.addView(Ui.text(this,
-                    "دسترسی پیامک داده نشده است. برای دیدن و مسدود کردن پیامک‌ها باید دسترسی را فعال کنید.",
-                    14, t.text2));
-            TextView give = Ui.pill(this, "دادن دسترسی پیامک", t.primary, t.onPrimary);
-            give.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS,
-                            Manifest.permission.SEND_SMS, "android.permission.WRITE_SMS"}, 81);
-                }
-            });
-            box.addView(give, fullTop(6));
-            TextView settingsBtn = Ui.pill(this, "باز کردن تنظیمات برنامه", t.surface, t.text);
-            settingsBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    openAppSettings();
-                }
-            });
-            box.addView(settingsBtn, fullTop(6));
-        }
-        TextView defSms = Ui.pill(this, "تنظیم به‌عنوان پیامک‌رسان پیش‌فرض", t.primary, t.onPrimary);
-        defSms.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                requestDefaultSms();
-            }
-        });
-        box.addView(defSms, fullTop(6));
-        final LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        fillSenderRows(list, "");
-
-        EditText searchBox = new EditText(this);
-        searchBox.setSingleLine(true);
-        searchBox.setHint("جستجو در نام، شماره یا متن پیامک");
-        searchBox.setTextColor(t.text);
-        searchBox.setHintTextColor(t.text2);
-        searchBox.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
-        searchBox.setPadding(dp(12), dp(8), dp(12), dp(8));
-        box.addView(searchBox, fullTop(8));
-        searchBox.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
-            @Override public void onTextChanged(CharSequence a, int b, int c, int d) { }
-            @Override
-            public void afterTextChanged(android.text.Editable e) {
-                fillSenderRows(list, e.toString());
-            }
-        });
-        box.addView(list, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-        return sv;
-    }
-
-    private void showSmsInbox() {
-        if (smsDialog != null) smsDialog.dismiss();
-        if (tab == 3) {
-            showTab(3);
-            return;
-        }
-        smsDialog = new AlertDialog.Builder(this)
-                .setTitle("پیامک‌ها بر اساس فرستنده")
-                .setView(buildSmsTab())
-                .setPositiveButton("بستن", null)
-                .create();
-        smsDialog.show();
-    }
-
-    /** پیامک‌های یک فرستنده با دکمه‌ی مسدود/رفع مسدودی */
-    private void showSmsThread(final String sender) {
-        if (smsDialog != null) smsDialog.dismiss();
-        final String key = senderKey(sender);
-        final boolean blocked = SmsStore.isBlocked(this, sender);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(14), dp(10), dp(14), dp(14));
-
-        box.addView(Ui.text(this, contactLabel(sender), 18, t.primary), fullTop(4));
-        LinearLayout actRow = new LinearLayout(this);
-        actRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView act = Ui.pill(this, blocked ? "رفع مسدودی" : "مسدود کردن این فرستنده",
-                blocked ? t.surface : t.primary, blocked ? t.text : t.onPrimary);
-        act.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                SmsStore.setBlocked(MainActivity.this, sender, !blocked);
-                Toast.makeText(MainActivity.this,
-                        !blocked ? "فرستنده مسدود شد" : "مسدودی برداشته شد", Toast.LENGTH_SHORT).show();
-                showSmsThread(sender);
-            }
-        });
-        actRow.addView(act, new LinearLayout.LayoutParams(WRAP, WRAP));
-        TextView delBtn = Ui.pill(this, "🗑 حذف", t.surface, t.text);
-        delBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int n = SmsStore.deleteFrom(MainActivity.this, sender);
-                deleteResultToast(n);
-                showSmsInbox();
-            }
-        });
-        LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
-        dp2.setMarginStart(dp(8));
-        actRow.addView(delBtn, dp2);
-        TextView reply = Ui.pill(this, "✉ پاسخ", t.primary, t.onPrimary);
-        reply.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, SmsSendActivity.class).putExtra("number", sender));
-            }
-        });
-        LinearLayout.LayoutParams rp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
-        rp2.setMarginStart(dp(8));
-        actRow.addView(reply, rp2);
-        TextView callBtn = Ui.pill(this, "📞 تماس", t.primary, t.onPrimary);
-        callBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                placeCall(sender);
-            }
-        });
-        LinearLayout.LayoutParams cp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
-        cp2.setMarginStart(dp(8));
-        actRow.addView(callBtn, cp2);
-        box.addView(actRow, new LinearLayout.LayoutParams(MATCH, WRAP));
-        box.addView(Ui.text(this,
-                blocked ? "وضعیت: مسدود (پیامک‌های جدید این فرستنده پنهان می‌شوند)" : "وضعیت: باز",
-                13, t.text2));
-
-        JSONArray arr = SmsStore.inbox(this);
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null || !key.equals(senderKey(o.optString("s")))) continue;
-            final long msgTime = o.optLong("t");
-            final String msgSender = o.optString("s");
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(12), dp(8), dp(12), dp(8));
-            row.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 12));
-            row.addView(Ui.text(this, jalaliDateTime(o.optLong("t")), 12, t.text2));
-            TextView msgText = Ui.text(this, o.optString("b"), 15, t.text);
-            msgText.setTextIsSelectable(true);
-            msgText.setLinkTextColor(t.primary);
-            // لینک‌ها و آدرس‌های داخل پیامک قابل لمس و باز شدن باشند
-            android.text.util.Linkify.addLinks(msgText,
-                    android.text.util.Linkify.WEB_URLS | android.text.util.Linkify.PHONE_NUMBERS
-                            | android.text.util.Linkify.EMAIL_ADDRESSES);
-            msgText.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-            row.addView(msgText);
-            TextView oneDel = Ui.pill(this, "🗑 حذف این پیام", t.surface, t.text);
-            oneDel.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    int n = SmsStore.deleteOne(MainActivity.this, msgSender, msgTime);
-                    deleteResultToast(n);
-                    showSmsThread(sender);
-                }
-            });
-            row.addView(oneDel, new LinearLayout.LayoutParams(WRAP, WRAP));
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            rp.topMargin = dp(8);
-            box.addView(row, rp);
-        }
-
-        ScrollView sv = new ScrollView(this);
-        if (tab == 3) {
-            // داخل تب پیامک: همان صفحه عوض می‌شود (بدون پنجره‌ی جدا، تا خطای توکن پنجره پیش نیاید)
-            TextView back = Ui.pill(this, "← فهرست پیامک‌ها", t.surface, t.text);
-            back.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showTab(3);
-                }
-            });
-            LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(WRAP, WRAP);
-            bp2.setMargins(0, 0, 0, dp(6));
-            box.addView(back, 0, bp2);
-            sv.addView(box);
-            content.removeAllViews();
-            content.addView(sv, new FrameLayout.LayoutParams(MATCH, MATCH));
-            return;
-        }
-        sv.addView(box);
-        smsDialog = new AlertDialog.Builder(this)
-                .setTitle(sender)
-                .setView(sv)
-                .setNeutralButton("فهرست", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        showSmsInbox();
-                    }
-                })
-                .setPositiveButton("بستن", null)
-                .create();
-        smsDialog.show();
-    }
 
     /** پیامک‌ها و تماس‌های بی‌پاسخ را «خوانده‌شده» می‌کند تا آیکون بالای صفحه پاک شود */
     private void markCallsRead() {
@@ -2570,7 +2188,6 @@ public class MainActivity extends Activity {
             case 4: sec4(body); break;
             case 5: sec5(body); break;
             case 6: sec6(body); break;
-            case 7: sec7(body); break;
             case 8: sec8(body); break;
             case 9: sec9(body); break;
         default:
@@ -2745,21 +2362,6 @@ public class MainActivity extends Activity {
                 14, t.text2));
 
         // SMS inbox + blocking
-    }
-    private void sec7(LinearLayout box) {
-        box.addView(Ui.text(this,
-                "پیامک‌های ورودی را اینجا می‌بینید و می‌توانید فرستنده‌ها را مسدود کنید.",
-                14, t.text2));
-        TextView smsBtn = Ui.pill(this, "نمایش پیامک‌ها", t.primary, t.onPrimary);
-        smsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showSmsInbox();
-            }
-        });
-        box.addView(smsBtn, fullTop(6));
-
-        // blocked numbers: list + unblock
     }
     private void sec8(LinearLayout box) {
         final java.util.List<String> blocked = activeBlocked();
