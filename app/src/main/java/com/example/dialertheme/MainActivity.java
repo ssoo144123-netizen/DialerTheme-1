@@ -73,6 +73,33 @@ public class MainActivity extends Activity {
     private final TextView[] tabLabels = new TextView[4];
     private int tab = 0;
     private String dialNumber = "";
+    private int dialCursor = 0; // جایگاه نشانگر: عدد جدید همین‌جا اضافه می‌شود
+
+    /** تنظیم شماره (از پیشنهاد، تماس‌ها، پیام‌ها و …)؛ نشانگر به انتها می‌رود */
+    private void setDial(String n) {
+        dialNumber = n == null ? "" : n;
+        dialCursor = dialNumber.length();
+    }
+
+    /** افزودن رقم یا علامت در جای نشانگر (مثلاً رقمی که جا افتاده) */
+    private void insertDial(String ch) {
+        int c = Math.max(0, Math.min(dialCursor, dialNumber.length()));
+        dialNumber = dialNumber.substring(0, c) + ch + dialNumber.substring(c);
+        dialCursor = c + ch.length();
+    }
+
+    /** پاک کردن یک رقم قبل از نشانگر (فقط یک رقم، نه همه‌ی شماره) */
+    private void backspaceDial() {
+        int c = Math.max(0, Math.min(dialCursor, dialNumber.length()));
+        if (c == 0) return;
+        dialNumber = dialNumber.substring(0, c - 1) + dialNumber.substring(c);
+        dialCursor = c - 1;
+    }
+
+    private void moveDialCursor(int delta) {
+        dialCursor = Math.max(0, Math.min(dialCursor + delta, dialNumber.length()));
+        updateDial();
+    }
     private String pendingCall;
     private TextView dialDisplay;
     private TextView unblockBtn;   // «رفع مسدودی» داخل شماره‌گیر
@@ -99,7 +126,7 @@ public class MainActivity extends Activity {
         Ui.styleWindow(this, t);
         if (b != null) {
             tab = b.getInt("tab", 0);
-            dialNumber = b.getString("dial", "");
+            setDial(b.getString("dial", ""));
         }
 
         LinearLayout root = new LinearLayout(this);
@@ -229,7 +256,7 @@ public class MainActivity extends Activity {
         if (i == null || i.getBooleanExtra("handled", false)) return;
         Uri d = i.getData();
         if (d != null && "tel".equals(d.getScheme())) {
-            dialNumber = Uri.decode(d.getSchemeSpecificPart());
+            setDial(Uri.decode(d.getSchemeSpecificPart()));
             tab = 1;
             i.putExtra("handled", true);
         }
@@ -479,7 +506,7 @@ public class MainActivity extends Activity {
     private void applyPicked(int digit, EditText target, String number, String name) {
         if (digit > 0) {
             speedPrefs().edit().putString("d" + digit, number).putString("d" + digit + "n", name).apply();
-            dialNumber = "";
+            setDial("");
             updateDial();
             Toast.makeText(this, "شماره روی کلید " + digit + " ذخیره شد", Toast.LENGTH_SHORT).show();
         } else if (target != null) {
@@ -879,7 +906,10 @@ public class MainActivity extends Activity {
     }
 
     private void updateDial() {
-        if (dialDisplay != null) dialDisplay.setText(colorize(dialNumber));
+        if (dialDisplay != null) {
+            int c = Math.max(0, Math.min(dialCursor, dialNumber.length()));
+            dialDisplay.setText(colorize(dialNumber.substring(0, c) + "|" + dialNumber.substring(c)));
+        }
         refreshUnblock();
         refreshSpeedHint();
         refreshSuggestions();
@@ -930,7 +960,7 @@ public class MainActivity extends Activity {
             suggestBox.setVisibility(View.INVISIBLE);
             return;
         }
-        for (String[] entry : found.values()) {
+        for (String[] entry : bestOnly(found, digits)) {
             final String number = entry[0];
             String label = (entry[1] != null && !entry[1].isEmpty()) ? entry[1] + "  " + number : number;
             TextView pill = Ui.pill(this, label, t.surface, t.text);
@@ -938,7 +968,7 @@ public class MainActivity extends Activity {
             pill.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    dialNumber = number;
+                    setDial(number);
                     updateDial();
                 }
             });
@@ -947,6 +977,25 @@ public class MainActivity extends Activity {
             suggestBox.addView(pill, lp);
         }
         suggestBox.setVisibility(View.VISIBLE);
+    }
+
+    /** فقط نزدیک‌ترین شماره به آنچه در حال گرفتن است (بیشترین ارقام اول مشترک) */
+    private java.util.List<String[]> bestOnly(java.util.Map<String, String[]> found, String digits) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        String[] best = null;
+        int bestScore = -1;
+        for (String[] e : found.values()) {
+            String nd = e[0].replaceAll("[^0-9]", "");
+            int p = 0;
+            while (p < digits.length() && p < nd.length() && digits.charAt(p) == nd.charAt(p)) p++;
+            int score = p * 100 + (nd.contains(digits) ? 50 : 0) + ((e[1] != null && !e[1].isEmpty()) ? 1 : 0);
+            if (score > bestScore) {
+                bestScore = score;
+                best = e;
+            }
+        }
+        if (best != null) out.add(best);
+        return out;
     }
 
     private void addSuggestion(java.util.Map<String, String[]> found, String number, String name) {
@@ -1095,7 +1144,7 @@ public class MainActivity extends Activity {
                         }
                         speedPrefs().edit().putString("d" + code, number)
                                 .putString("d" + code + "n", lookupDisplayName(number)).apply();
-                        dialNumber = "";
+                        setDial("");
                         updateDial();
                         openSaveToContacts(number);
                         Toast.makeText(MainActivity.this, "روی خانه‌ی " + code + " ذخیره شد", Toast.LENGTH_SHORT).show();
@@ -1207,7 +1256,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View view) {
                 playKeySound(k);
-                dialNumber += k;
+                insertDial(k);
                 updateDial();
             }
         });
@@ -1215,7 +1264,7 @@ public class MainActivity extends Activity {
             v.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override
                 public boolean onLongClick(View view) {
-                    dialNumber += "+";
+                    insertDial("+");
                     updateDial();
                     return true;
                 }
@@ -1231,7 +1280,24 @@ public class MainActivity extends Activity {
                         pendingPick = null;
                         launchContactPicker();
                     } else {
-                        placeCall(n);
+                        // خانه‌ی پرشده: تماس یا حذف خانه
+                        final int slot = k.charAt(0) - '0';
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("خانه‌ی " + slot + ": " + n)
+                                .setItems(new String[]{"📞 تماس", "🗑 حذف این خانه"}, new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        if (which == 0) {
+                                            placeCall(n);
+                                        } else {
+                                            speedPrefs().edit().remove("d" + slot).remove("d" + slot + "n").apply();
+                                            Toast.makeText(MainActivity.this, "خانه‌ی " + slot + " حذف شد", Toast.LENGTH_SHORT).show();
+                                            refreshSpeedHint();
+                                        }
+                                    }
+                                })
+                                .setNegativeButton("انصراف", null)
+                                .show();
                     }
                     return true;
                 }
@@ -1368,12 +1434,12 @@ public class MainActivity extends Activity {
                         launchContactPicker();
                     } else {
                         placeCall(target);
-                        dialNumber = "";
+                        setDial("");
                         updateDial();
                     }
                 } else {
                     placeCall(dialNumber);
-                    dialNumber = "";
+                    setDial("");
                     updateDial();
                 }
             }
@@ -1387,27 +1453,32 @@ public class MainActivity extends Activity {
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (!dialNumber.isEmpty()) {
-                    dialNumber = dialNumber.substring(0, dialNumber.length() - 1);
-                    updateDial();
-                }
-            }
-        });
-        back.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                dialNumber = "";
+                backspaceDial();
                 updateDial();
-                return true;
             }
         });
+
         last.addView(back, keyLp());
         box.addView(last);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
         waPickBtn = Ui.pill(this, "واتساپ", t.primary, t.onPrimary);
-        for (TextView b : new TextView[]{redialBtn, speedDelBtn, waPickBtn}) {
+        TextView leftBtn = Ui.pill(this, "◀", t.surface, t.text);
+        TextView rightBtn = Ui.pill(this, "▶", t.surface, t.text);
+        leftBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                moveDialCursor(-1);
+            }
+        });
+        rightBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                moveDialCursor(1);
+            }
+        });
+        for (TextView b : new TextView[]{leftBtn, rightBtn, redialBtn, speedDelBtn, waPickBtn}) {
             b.setTextSize(11);
             b.setPadding(dp(8), dp(3), dp(8), dp(3));
             b.setVisibility(View.INVISIBLE);
