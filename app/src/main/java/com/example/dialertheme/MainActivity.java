@@ -96,6 +96,306 @@ public class MainActivity extends Activity {
         dialCursor = c - 1;
     }
 
+    private View buildKeypad() {
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(t.bg);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        box.setPadding(dp(14), dp(6), dp(14), dp(14));
+
+        // ۱) نمایشگر شماره (با نشانگر)
+        dialDisplay = Ui.text(this, "", 30, t.text);
+        dialDisplay.setGravity(Gravity.CENTER);
+        dialDisplay.setSingleLine(true);
+        dialDisplay.setEllipsize(TextUtils.TruncateAt.START);
+        dialDisplay.setMinHeight(dp(60));
+        if (t.neon) dialDisplay.setShadowLayer(6f, 0f, 0f, t.primary);
+        box.addView(dialDisplay, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // ۲) راهنمای خانه‌ی سریع و پیشنهاد نزدیک‌ترین شماره (همیشه جای ثابت دارند)
+        speedHint = Ui.text(this, "", 13, t.primary);
+        speedHint.setGravity(Gravity.CENTER);
+        speedHint.setMinHeight(dp(20));
+        box.addView(speedHint, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        suggestText = Ui.text(this, "", 13, t.text2);
+        suggestText.setGravity(Gravity.CENTER);
+        suggestText.setMinHeight(dp(34));
+        suggestText.setPadding(dp(8), dp(6), dp(8), dp(6));
+        suggestText.setBackground(Ui.rect(this, t.surface, 12));
+        suggestText.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Object tag = suggestText.getTag();
+                if (tag instanceof String) {
+                    setDial((String) tag);
+                    updateDial();
+                }
+            }
+        });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        sp.setMargins(0, dp(4), 0, dp(6));
+        box.addView(suggestText, sp);
+
+        // ۳) ویرایش شماره: جابه‌جایی نشانگر و پاک کردن یک رقم
+        LinearLayout edit = new LinearLayout(this);
+        edit.setGravity(Gravity.CENTER);
+        edit.addView(editButton("◀", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                moveDialCursor(-1);
+            }
+        }));
+        edit.addView(editButton("⌫", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                backspaceDial();
+                updateDial();
+            }
+        }));
+        edit.addView(editButton("▶", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                moveDialCursor(1);
+            }
+        }));
+        box.addView(edit, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // ۴) صفحه‌کلید
+        String[][] keys = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"*", "0", "#"}};
+        int keyIdx = 0;
+        for (String[] rowKeys : keys) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER);
+            for (String k : rowKeys) r.addView(keyView(k, keyIdx++), keyLp());
+            box.addView(r);
+        }
+
+        // ۵) نوار عملیات: همیشه دیده می‌شود؛ دکمه‌های غیرفعال کم‌رنگ‌اند
+        LinearLayout callRow = new LinearLayout(this);
+        callRow.setGravity(Gravity.CENTER);
+        LinearLayout call = new LinearLayout(this);
+        call.setGravity(Gravity.CENTER);
+        call.setBackground(keyShape(AppTheme.GREEN, AppTheme.GREEN));
+        call.addView(new IconView(this, IconView.PHONE, Color.WHITE, false),
+                new LinearLayout.LayoutParams(dp(30), dp(30)));
+        call.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String slotNum = speedSlotFromDial(dialNumber);
+                if (slotNum != null) {
+                    String target = speedNumber(Integer.parseInt(slotNum));
+                    if (target.isEmpty()) {
+                        pendingSpeedDigit = Integer.parseInt(slotNum);
+                        pendingPick = null;
+                        launchContactPicker();
+                        return;
+                    }
+                    placeCall(target);
+                } else if (!dialNumber.isEmpty()) {
+                    placeCall(dialNumber);
+                } else {
+                    return;
+                }
+                setDial("");
+                updateDial();
+            }
+        });
+        callRow.addView(call, keyLp());
+        box.addView(callRow);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        addSpeedBtn = actionButton("💾 ذخیره", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showAddSpeedDialog();
+            }
+        });
+        redialBtn = actionButton("🔁 تکرار", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String n = getSharedPreferences("dial", MODE_PRIVATE).getString("fail", null);
+                if (n == null) n = lastUnansweredNumber();
+                if (n != null) placeCall(n);
+            }
+        });
+        speedDelBtn = actionButton("🗑 حذف خانه", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String slot = speedSlotFromDial(dialNumber);
+                if (slot != null) {
+                    speedPrefs().edit().remove("d" + slot).remove("d" + slot + "n").apply();
+                    Toast.makeText(MainActivity.this, "خانه‌ی " + slot + " حذف شد", Toast.LENGTH_SHORT).show();
+                    updateDial();
+                }
+            }
+        });
+        waPickBtn = actionButton("💬 واتساپ", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openWhatsApp(dialNumber);
+            }
+        });
+        actions.addView(addSpeedBtn, actionLp());
+        actions.addView(redialBtn, actionLp());
+        actions.addView(speedDelBtn, actionLp());
+        actions.addView(waPickBtn, actionLp());
+        box.addView(actions, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // ۶) رفع مسدودی (فقط وقتی شماره مسدود باشد فعال است)
+        unblockBtn = actionButton("رفع مسدودی این شماره", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String key = blockedKeyFor(dialNumber);
+                if (key != null) {
+                    unblockNumber(key);
+                    Toast.makeText(MainActivity.this, "مسدودی برداشته شد", Toast.LENGTH_SHORT).show();
+                }
+                updateDial();
+            }
+        });
+        LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(WRAP, WRAP);
+        up.gravity = Gravity.CENTER_HORIZONTAL;
+        up.topMargin = dp(6);
+        box.addView(unblockBtn, up);
+
+        sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
+        updateDial();
+        return sv;
+    }
+
+    private TextView editButton(String label, View.OnClickListener l) {
+        TextView b = Ui.pill(this, label, t.surface, t.text);
+        b.setTextSize(20);
+        b.setPadding(dp(22), dp(6), dp(22), dp(6));
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.setMargins(dp(6), dp(2), dp(6), dp(2));
+        b.setTag(lp);
+        return b;
+    }
+
+    private TextView actionButton(String label, View.OnClickListener l) {
+        TextView b = Ui.pill(this, label, t.surface, t.text);
+        b.setTextSize(12);
+        b.setPadding(dp(8), dp(6), dp(8), dp(6));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams actionLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.setMargins(dp(3), dp(4), dp(3), dp(4));
+        return lp;
+    }
+
+    private void setEnabledLook(View v, boolean on) {
+        if (v == null) return;
+        v.setEnabled(on);
+        v.setAlpha(on ? 1f : 0.35f);
+    }
+
+    /** همه‌ی بخش‌های شماره‌گیر را از وضعیت شماره‌ی روی نمایشگر به‌روز می‌کند */
+    private void updateDial() {
+        if (dialDisplay != null) {
+            int c = Math.max(0, Math.min(dialCursor, dialNumber.length()));
+            dialDisplay.setText(colorize(dialNumber.substring(0, c) + "|" + dialNumber.substring(c)));
+        }
+        refreshSpeedHint();
+        refreshSuggestions();
+        refreshActions();
+        refreshUnblock();
+        refreshRedial();
+    }
+
+    private void refreshSpeedHint() {
+        if (speedHint == null) return;
+        String slot = speedSlotFromDial(dialNumber);
+        if (slot == null) {
+            speedHint.setText("");
+            return;
+        }
+        String n = speedNumber(Integer.parseInt(slot));
+        speedHint.setText("خانه‌ی " + slot + ": " + (n.isEmpty() ? "خالی است" : n));
+    }
+
+    private void refreshActions() {
+        boolean plain = dialNumber.matches("[0-9+]{2,}");
+        boolean slotWithNumber = false;
+        String slot = speedSlotFromDial(dialNumber);
+        if (slot != null) slotWithNumber = !speedNumber(Integer.parseInt(slot)).isEmpty();
+        setEnabledLook(addSpeedBtn, plain);
+        setEnabledLook(waPickBtn, plain);
+        setEnabledLook(speedDelBtn, slotWithNumber);
+    }
+
+    private void refreshUnblock() {
+        if (unblockBtn == null) return;
+        boolean blocked = blockedKeyFor(dialNumber) != null;
+        setEnabledLook(unblockBtn, blocked);
+        unblockBtn.setVisibility(blocked ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshRedial() {
+        if (redialBtn == null) return;
+        boolean show = getSharedPreferences("dial", MODE_PRIVATE).getString("fail", null) != null
+                || lastUnansweredNumber() != null;
+        setEnabledLook(redialBtn, show);
+    }
+
+    /** یک پیشنهاد: نزدیک‌ترین شماره به آنچه تایپ شده (فقط شماره‌های عادی، نه کدهای دستوری) */
+    private void refreshSuggestions() {
+        if (suggestText == null) return;
+        suggestText.setText("");
+        suggestText.setTag(null);
+        String digits = dialNumber.replaceAll("[^0-9]", "");
+        if (!dialNumber.matches("[0-9+]{2,}") || digits.length() < 2 || SmsStore.tail(digits) == null) return;
+        final java.util.LinkedHashMap<String, String[]> found = new java.util.LinkedHashMap<>();
+        Cursor cur = null;
+        try {
+            if (has(Manifest.permission.READ_CONTACTS)) {
+                cur = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER,
+                                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME},
+                        ContactsContract.CommonDataKinds.Phone.NUMBER + " LIKE ?",
+                        new String[]{"%" + digits + "%"}, null);
+                while (cur != null && cur.moveToNext() && found.size() < 6) {
+                    addSuggestion(found, cur.getString(0), cur.getString(1));
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cur != null) cur.close();
+        }
+        cur = null;
+        try {
+            if (has(Manifest.permission.READ_CALL_LOG) && found.size() < 6) {
+                cur = getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                        new String[]{CallLog.Calls.NUMBER},
+                        CallLog.Calls.NUMBER + " LIKE ?", new String[]{"%" + digits + "%"},
+                        CallLog.Calls.DATE + " DESC");
+                while (cur != null && cur.moveToNext() && found.size() < 6) {
+                    addSuggestion(found, cur.getString(0), null);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cur != null) cur.close();
+        }
+        if (found.isEmpty()) return;
+        java.util.List<String[]> best = bestOnly(found, digits);
+        if (best.isEmpty()) return;
+        String number = best.get(0)[0];
+        String name = best.get(0)[1];
+        suggestText.setText("پیشنهاد: " + ((name != null && !name.isEmpty()) ? name + "  " : "") + number);
+        suggestText.setTag(number);
+    }
+
     private void moveDialCursor(int delta) {
         dialCursor = Math.max(0, Math.min(dialCursor + delta, dialNumber.length()));
         updateDial();
@@ -106,7 +406,7 @@ public class MainActivity extends Activity {
     private TextView speedHint;    // نمایش خانه‌ی شماره‌گیر سریع (مثلاً *10)
     private TextView speedDelBtn;  // حذف خانه‌ی انتخاب‌شده از خود شماره‌گیر
     private TextView waPickBtn; // پیامک و واتساپ از خود شماره‌گیر
-    private LinearLayout suggestBox;        // پیشنهاد شماره‌های ذخیره‌شده/تماس‌گرفته‌شده هنگام تایپ
+    private TextView suggestText;           // یک پیشنهاد: نزدیک‌ترین شماره به آنچه تایپ شده
     private TextView redialBtn;    // تکرار تماس بعد از اشغالی یا عدم پاسخ
     private TextView addSpeedBtn;  // افزودن شماره‌ی وارد‌شده به یک خانه‌ی سریع
 
@@ -905,79 +1205,7 @@ public class MainActivity extends Activity {
         return sp;
     }
 
-    private void updateDial() {
-        if (dialDisplay != null) {
-            int c = Math.max(0, Math.min(dialCursor, dialNumber.length()));
-            dialDisplay.setText(colorize(dialNumber.substring(0, c) + "|" + dialNumber.substring(c)));
-        }
-        refreshUnblock();
-        refreshSpeedHint();
-        refreshSuggestions();
-    }
 
-    /** وقتی شماره تایپ می‌شود، شماره‌های مطابق از دفترچه و تاریخچه‌ی تماس پیشنهاد می‌شوند */
-    private void refreshSuggestions() {
-        if (suggestBox == null) return;
-        suggestBox.removeAllViews();
-        String digits = dialNumber.replaceAll("[^0-9]", "");
-        if (!dialNumber.matches("[0-9+]{2,}") || digits.length() < 2 || SmsStore.tail(digits) == null) {
-            suggestBox.setVisibility(View.INVISIBLE);
-            return;
-        }
-        final java.util.LinkedHashMap<String, String[]> found = new java.util.LinkedHashMap<>();
-        Cursor cur = null;
-        try {
-            if (has(Manifest.permission.READ_CONTACTS)) {
-                cur = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                        new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER,
-                                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME},
-                        ContactsContract.CommonDataKinds.Phone.NUMBER + " LIKE ?",
-                        new String[]{"%" + digits + "%"}, null);
-                while (cur != null && cur.moveToNext() && found.size() < 6) {
-                    addSuggestion(found, cur.getString(0), cur.getString(1));
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (cur != null) cur.close();
-        }
-        cur = null;
-        try {
-            if (has(Manifest.permission.READ_CALL_LOG) && found.size() < 6) {
-                cur = getContentResolver().query(CallLog.Calls.CONTENT_URI,
-                        new String[]{CallLog.Calls.NUMBER},
-                        CallLog.Calls.NUMBER + " LIKE ?", new String[]{"%" + digits + "%"},
-                        CallLog.Calls.DATE + " DESC");
-                while (cur != null && cur.moveToNext() && found.size() < 6) {
-                    addSuggestion(found, cur.getString(0), null);
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (cur != null) cur.close();
-        }
-        if (found.isEmpty()) {
-            suggestBox.setVisibility(View.INVISIBLE);
-            return;
-        }
-        for (String[] entry : bestOnly(found, digits)) {
-            final String number = entry[0];
-            String label = (entry[1] != null && !entry[1].isEmpty()) ? entry[1] + "  " + number : number;
-            TextView pill = Ui.pill(this, label, t.surface, t.text);
-            pill.setTextSize(13);
-            pill.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    setDial(number);
-                    updateDial();
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-            suggestBox.addView(pill, lp);
-        }
-        suggestBox.setVisibility(View.VISIBLE);
-    }
 
     /** فقط نزدیک‌ترین شماره به آنچه در حال گرفتن است (بیشترین ارقام اول مشترک) */
     private java.util.List<String[]> bestOnly(java.util.Map<String, String[]> found, String digits) {
@@ -1034,34 +1262,8 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private void refreshRedial() {
-        if (redialBtn == null) return;
-        boolean show = getSharedPreferences("dial", MODE_PRIVATE).getString("fail", null) != null
-                || lastUnansweredNumber() != null;
-        redialBtn.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
-    }
 
-    private void refreshActions() {
-        if (waPickBtn == null) return;
-        boolean plain = dialNumber.matches("[0-9+]{2,}");
-        waPickBtn.setVisibility(plain ? View.VISIBLE : View.INVISIBLE);
-    }
 
-    private void refreshSpeedHint() {
-        refreshActions();
-        if (speedHint == null) return;
-        String slot = speedSlotFromDial(dialNumber);
-        boolean plainNumber = dialNumber.matches("[0-9+]{2,}");
-        if (addSpeedBtn != null) addSpeedBtn.setVisibility(plainNumber ? View.VISIBLE : View.INVISIBLE);
-        if (slot == null) {
-            speedHint.setText("");
-            if (speedDelBtn != null) speedDelBtn.setVisibility(View.INVISIBLE);
-            return;
-        }
-        String n = speedNumber(Integer.parseInt(slot));
-        speedHint.setText("خانه‌ی " + slot + ": " + (n.isEmpty() ? "خالی است" : n));
-        if (speedDelBtn != null) speedDelBtn.setVisibility(n.isEmpty() ? View.INVISIBLE : View.VISIBLE);
-    }
 
     /** {نام، شماره‌ی ذخیره‌شده در دفترچه} برای این شماره؛ نام خالی یعنی در مخاطبین نیست */
     private String[] lookupContact(String number) {
@@ -1198,10 +1400,6 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private void refreshUnblock() {
-        if (unblockBtn == null) return;
-        unblockBtn.setVisibility(blockedKeyFor(dialNumber) != null ? View.VISIBLE : View.INVISIBLE);
-    }
 
     private static int mix(int a, int b, float f) {
         int r = (int) (((a >> 16) & 0xFF) * (1 - f) + ((b >> 16) & 0xFF) * f);
@@ -1313,190 +1511,6 @@ public class MainActivity extends Activity {
         return p;
     }
 
-    private View buildKeypad() {
-        ScrollView sv = new ScrollView(this);
-        sv.setFillViewport(true);
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        box.setPadding(dp(16), dp(8), dp(16), dp(16));
-
-        dialDisplay = Ui.text(this, dialNumber, 32, t.text);
-        dialDisplay.setGravity(Gravity.CENTER);
-        dialDisplay.setSingleLine(true);
-        dialDisplay.setEllipsize(TextUtils.TruncateAt.START);
-        dialDisplay.setMinHeight(dp(64));
-        if (t.neon) dialDisplay.setShadowLayer(6f, 0f, 0f, t.primary);
-        updateDial();
-        box.addView(dialDisplay, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        unblockBtn = Ui.pill(this, "رفع مسدودی این شماره", t.primary, t.onPrimary);
-        unblockBtn.setVisibility(View.INVISIBLE);
-        unblockBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String key = blockedKeyFor(dialNumber);
-                if (key != null) {
-                    unblockNumber(key);
-                    Toast.makeText(MainActivity.this, "مسدودی برداشته شد", Toast.LENGTH_SHORT).show();
-                }
-                refreshUnblock();
-            }
-        });
-        box.addView(unblockBtn, fullTop(6));
-        refreshUnblock();
-
-        speedHint = Ui.text(this, "", 15, t.primary);
-        speedHint.setMinHeight(dp(24));
-        speedHint.setGravity(Gravity.CENTER);
-        box.addView(speedHint, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        suggestBox = new LinearLayout(this);
-        suggestBox.setOrientation(LinearLayout.HORIZONTAL);
-        suggestBox.setGravity(Gravity.CENTER_VERTICAL);
-        suggestBox.setVisibility(View.INVISIBLE);
-        android.widget.HorizontalScrollView sugScroll = new android.widget.HorizontalScrollView(this);
-        sugScroll.setHorizontalScrollBarEnabled(false);
-        sugScroll.addView(suggestBox);
-        box.addView(sugScroll, new LinearLayout.LayoutParams(MATCH, dp(44)));
-
-        speedDelBtn = Ui.pill(this, "حذف خانه", t.surface, t.text);
-        speedDelBtn.setVisibility(View.INVISIBLE);
-        speedDelBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String slot = speedSlotFromDial(dialNumber);
-                if (slot != null) {
-                    speedPrefs().edit().remove("d" + slot).remove("d" + slot + "n").apply();
-                    Toast.makeText(MainActivity.this, "خانه‌ی " + slot + " حذف شد", Toast.LENGTH_SHORT).show();
-                }
-                refreshSpeedHint();
-            }
-        });
-
-        addSpeedBtn = Ui.pill(this, "ذخیره", t.primary, t.onPrimary);
-        addSpeedBtn.setVisibility(View.INVISIBLE);
-        addSpeedBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showAddSpeedDialog();
-            }
-        });
-
-        redialBtn = Ui.pill(this, "تکرار", t.primary, t.onPrimary);
-        redialBtn.setVisibility(View.INVISIBLE);
-        redialBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String n = getSharedPreferences("dial", MODE_PRIVATE).getString("fail", null);
-                if (n == null) n = lastUnansweredNumber();
-                if (n != null) placeCall(n);
-                refreshRedial();
-            }
-        });
-        refreshRedial();
-        refreshSpeedHint();
-
-        String[][] keys = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"*", "0", "#"}};
-        int keyIdx = 0;
-        for (String[] rowKeys : keys) {
-            LinearLayout r = new LinearLayout(this);
-            r.setGravity(Gravity.CENTER);
-            for (String k : rowKeys) r.addView(keyView(k, keyIdx++), keyLp());
-            box.addView(r);
-        }
-
-        LinearLayout last = new LinearLayout(this);
-        last.setGravity(Gravity.CENTER);
-        addSpeedBtn.setTextSize(12);
-        addSpeedBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
-        LinearLayout saveSlot = new LinearLayout(this);
-        saveSlot.setGravity(Gravity.CENTER);
-        saveSlot.addView(addSpeedBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
-        last.addView(saveSlot, keyLp());
-
-        LinearLayout call = new LinearLayout(this);
-        call.setGravity(Gravity.CENTER);
-        call.setBackground(keyShape(AppTheme.GREEN, AppTheme.GREEN));
-        call.addView(new IconView(this, IconView.PHONE, Color.WHITE, false),
-                new LinearLayout.LayoutParams(dp(30), dp(30)));
-        call.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String slotNum = speedSlotFromDial(dialNumber);
-                if (slotNum != null) {
-                    String target = speedNumber(Integer.parseInt(slotNum));
-                    if (target.isEmpty()) {
-                        pendingSpeedDigit = Integer.parseInt(slotNum);
-                        pendingPick = null;
-                        launchContactPicker();
-                    } else {
-                        placeCall(target);
-                        setDial("");
-                        updateDial();
-                    }
-                } else {
-                    placeCall(dialNumber);
-                    setDial("");
-                    updateDial();
-                }
-            }
-        });
-        last.addView(call, keyLp());
-
-        LinearLayout back = new LinearLayout(this);
-        back.setGravity(Gravity.CENTER);
-        back.addView(new IconView(this, IconView.BACK, t.text2, false),
-                new LinearLayout.LayoutParams(dp(30), dp(30)));
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                backspaceDial();
-                updateDial();
-            }
-        });
-
-        last.addView(back, keyLp());
-        box.addView(last);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(Gravity.CENTER);
-        waPickBtn = Ui.pill(this, "واتساپ", t.primary, t.onPrimary);
-        TextView leftBtn = Ui.pill(this, "◀", t.surface, t.text);
-        TextView rightBtn = Ui.pill(this, "▶", t.surface, t.text);
-        leftBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                moveDialCursor(-1);
-            }
-        });
-        rightBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                moveDialCursor(1);
-            }
-        });
-        for (TextView b : new TextView[]{leftBtn, rightBtn, redialBtn, speedDelBtn, waPickBtn}) {
-            b.setTextSize(11);
-            b.setPadding(dp(8), dp(3), dp(8), dp(3));
-            b.setVisibility(View.INVISIBLE);
-            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(WRAP, WRAP);
-            ap.setMargins(dp(3), dp(4), dp(3), dp(4));
-            actions.addView(b, ap);
-        }
-        waPickBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openWhatsApp(dialNumber);
-            }
-        });
-        box.addView(actions);
-
-        sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
-        return sv;
-    }
 
     // ---------------------------------------------------------------- recents
 
