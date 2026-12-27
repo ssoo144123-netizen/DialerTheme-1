@@ -105,27 +105,27 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        box.setPadding(dp(14), dp(6), dp(14), dp(14));
+        box.setPadding(dp(10), dp(2), dp(10), dp(6));
 
         // ۱) نمایشگر شماره (با نشانگر)
-        dialDisplay = Ui.text(this, "", 30, t.text);
+        dialDisplay = Ui.text(this, "", 22, t.text);
         dialDisplay.setGravity(Gravity.CENTER);
         dialDisplay.setSingleLine(true);
         dialDisplay.setEllipsize(TextUtils.TruncateAt.START);
-        dialDisplay.setMinHeight(dp(60));
+        dialDisplay.setMinHeight(dp(36));
         if (t.neon) dialDisplay.setShadowLayer(6f, 0f, 0f, t.primary);
         box.addView(dialDisplay, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         // ۲) راهنمای خانه‌ی سریع و پیشنهاد نزدیک‌ترین شماره (همیشه جای ثابت دارند)
-        speedHint = Ui.text(this, "", 13, t.primary);
+        speedHint = Ui.text(this, "", 12, t.primary);
         speedHint.setGravity(Gravity.CENTER);
-        speedHint.setMinHeight(dp(20));
+        speedHint.setMinHeight(dp(16));
         box.addView(speedHint, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        suggestText = Ui.text(this, "", 13, t.text2);
+        suggestText = Ui.text(this, "", 12, t.text2);
         suggestText.setGravity(Gravity.CENTER);
-        suggestText.setMinHeight(dp(34));
-        suggestText.setPadding(dp(8), dp(6), dp(8), dp(6));
+        suggestText.setMinHeight(dp(26));
+        suggestText.setPadding(dp(8), dp(3), dp(8), dp(3));
         suggestText.setBackground(Ui.rect(this, t.surface, 12));
         suggestText.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        sp.setMargins(0, dp(4), 0, dp(6));
+        sp.setMargins(0, dp(2), 0, dp(3));
         box.addView(suggestText, sp);
 
         // ۳) ویرایش شماره: جابه‌جایی نشانگر و پاک کردن یک رقم
@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
         for (String[] rowKeys : keys) {
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER);
-            for (String k : rowKeys) r.addView(keyView(k, keyIdx++), keyLp());
+            for (String k : rowKeys) r.addView(keyView(k, keyIdx++), dialKeyLp());
             box.addView(r);
         }
 
@@ -205,7 +205,7 @@ public class MainActivity extends Activity {
                 updateDial();
             }
         });
-        callRow.addView(call, keyLp());
+        callRow.addView(call, dialKeyLp());
         box.addView(callRow);
 
         LinearLayout actions = new LinearLayout(this);
@@ -261,7 +261,7 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(WRAP, WRAP);
         up.gravity = Gravity.CENTER_HORIZONTAL;
-        up.topMargin = dp(6);
+        up.topMargin = dp(2);
         box.addView(unblockBtn, up);
 
         sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
@@ -1439,7 +1439,7 @@ public class MainActivity extends Activity {
         v.setOrientation(LinearLayout.VERTICAL);
         v.setGravity(Gravity.CENTER);
         v.setBackground(keyShape(color, kpBgColor()));
-        TextView d = Ui.text(this, k, 26, color);
+        TextView d = Ui.text(this, k, 20, color);
         d.setTypeface(null, Typeface.BOLD);
         d.setGravity(Gravity.CENTER);
         if (t.neon) d.setShadowLayer(6f, 0f, 0f, color);
@@ -1502,6 +1502,14 @@ public class MainActivity extends Activity {
             });
         }
         return v;
+    }
+
+    /** اندازه‌ی فشرده‌ی کلیدهای شماره‌گیر تا همه‌ی بخش‌ها بدون اسکرول دیده شوند */
+    private LinearLayout.LayoutParams dialKeyLp() {
+        int size = dp(Math.min(kpSizeDp(), 54));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(size, size);
+        p.setMargins(dp(4), dp(2), dp(4), dp(2));
+        return p;
     }
 
     private LinearLayout.LayoutParams keyLp() {
