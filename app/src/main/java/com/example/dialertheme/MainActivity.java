@@ -1134,9 +1134,9 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(14), dp(10), dp(14), dp(10));
             row.setBackground(Ui.rect(MainActivity.this, Ui.alpha(t.surface, 0xCC), 16));
-            row.addView(text(e.name.isEmpty() ? "(بدون نام)" : e.name, 16, t.text));
+            row.addView(Ui.text(MainActivity.this, e.name.isEmpty() ? "(بدون نام)" : e.name, 16, t.text));
             String nums = e.numbers.isEmpty() ? "" : TextUtils.join("  ·  ", e.numbers);
-            row.addView(text(nums, 13, t.text2));
+            row.addView(Ui.text(MainActivity.this, nums, 13, t.text2));
             return row;
         }
     }
