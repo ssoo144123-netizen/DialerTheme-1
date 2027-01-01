@@ -1006,66 +1006,69 @@ public class MainActivity extends Activity {
 
     // --------------------------------------------------------------- contacts
 
+    /** دفتر مخاطبین خود برنامه: افزودن، ویرایش، حذف، جستجو، تماس، پیامک و واتساپ */
     private View buildContacts() {
-        if (!has(Manifest.permission.READ_CONTACTS)) {
-            return message("برای نمایش مخاطبین، اجازه دسترسی لازم است.", "اجازه دادن",
-                    new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            requestMissingPermissions();
-                        }
-                    });
-        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(10), dp(6), dp(10), dp(6));
 
-        LinearLayout searchBox = new LinearLayout(this);
-        searchBox.setGravity(Gravity.CENTER_VERTICAL);
-        searchBox.setPadding(dp(14), 0, dp(14), 0);
-        GradientDrawable sbg = Ui.rect(this, Ui.alpha(t.surface, 0xCC), 26);
-        sbg.setStroke(dp(1), Ui.alpha(t.primary, t.neon ? 0xB0 : 0x40));
-        searchBox.setBackground(sbg);
-        searchBox.addView(new IconView(this, IconView.SEARCH, t.primary, t.neon),
-                new LinearLayout.LayoutParams(dp(22), dp(22)));
-        EditText search = new EditText(this);
-        search.setHint("جستجو در مخاطبین");
+        final EditText search = new EditText(this);
+        search.setHint("جستجو در دفتر مخاطبین");
         search.setHintTextColor(t.text2);
         search.setTextColor(t.text);
         search.setSingleLine(true);
-        search.setBackground(null);
-        search.setPadding(dp(10), dp(12), dp(10), dp(12));
-        searchBox.addView(search, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        sp.setMargins(dp(14), dp(4), dp(14), dp(8));
-        box.addView(searchBox, sp);
+        search.setBackground(Ui.rect(this, Ui.alpha(t.surface, 0xCC), 20));
+        search.setPadding(dp(14), dp(10), dp(14), dp(10));
+        box.addView(search, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        ListView lv = new ListView(this);
+        LinearLayout tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER);
+        tools.addView(actionButton("➕ افزودن", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                editContact(null);
+            }
+        }), actionLp());
+        tools.addView(actionButton("⬇ از گوشی", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                importFromPhone();
+            }
+        }), actionLp());
+        box.addView(tools, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        final ListView lv = new ListView(this);
         lv.setDivider(null);
-        lv.setDividerHeight(0);
-        box.addView(lv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
-
-        final ContactAdapter ad = new ContactAdapter();
-        lv.setAdapter(ad);
+        lv.setDividerHeight(dp(4));
+        lv.setBackgroundColor(0x00000000);
+        final ContactsBook book = new ContactsBook();
+        lv.setAdapter(book);
         lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
-            public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
-                ContactUtil.Contact c = (ContactUtil.Contact) ad.getItem(pos);
-                placeCall(c.number);
+            public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
+                AppContacts.Entry e = book.getItem(pos);
+                if (e.numbers.size() == 1) {
+                    placeCall(e.numbers.get(0));
+                } else if (!e.numbers.isEmpty()) {
+                    final String[] items = e.numbers.toArray(new String[0]);
+                    new AlertDialog.Builder(MainActivity.this).setTitle(e.name)
+                            .setItems(items, new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) {
+                                    placeCall(items[w]);
+                                }
+                            }).setNegativeButton("انصراف", null).show();
+                }
             }
         });
-
-        new Thread(new Runnable() {
+        lv.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override
-            public void run() {
-                final List<ContactUtil.Contact> l = ContactUtil.loadAll(MainActivity.this);
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        ad.setData(l);
-                    }
-                });
+            public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
+                contactOptions(book.getItem(pos));
+                return true;
             }
-        }).start();
+        });
+        box.addView(lv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
         search.addTextChangedListener(new TextWatcher() {
             @Override
@@ -1074,7 +1077,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onTextChanged(CharSequence s, int a, int b, int c) {
-                ad.filter(s.toString());
+                book.filter(s.toString());
             }
 
             @Override
@@ -1083,6 +1086,153 @@ public class MainActivity extends Activity {
         });
         return box;
     }
+
+    /** فهرست دفتر برنامه با فیلتر جستجو (نام یا شماره) */
+    private class ContactsBook extends BaseAdapter {
+        private final List<AppContacts.Entry> shown = new ArrayList<>();
+        private List<AppContacts.Entry> all = new ArrayList<>();
+
+        ContactsBook() {
+            reload();
+        }
+
+        void reload() {
+            all = AppContacts.load(MainActivity.this);
+            filter(lastQuery);
+        }
+
+        void filter(String query) {
+            lastQuery = query == null ? "" : query.trim().toLowerCase(Locale.getDefault());
+            String digits = lastQuery.replaceAll("[^0-9+]", "");
+            shown.clear();
+            for (AppContacts.Entry e : all) {
+                boolean match = lastQuery.isEmpty() || e.name.toLowerCase(Locale.getDefault()).contains(lastQuery);
+                if (!match && !digits.isEmpty()) {
+                    for (String n : e.numbers) {
+                        if (n.replaceAll("[^0-9+]", "").contains(digits)) match = true;
+                    }
+                }
+                if (match) shown.add(e);
+            }
+            java.util.Collections.sort(shown, new java.util.Comparator<AppContacts.Entry>() {
+                @Override
+                public int compare(AppContacts.Entry a, AppContacts.Entry b) {
+                    return a.name.compareToIgnoreCase(b.name);
+                }
+            });
+            notifyDataSetChanged();
+        }
+
+        @Override public int getCount() { return shown.size(); }
+        @Override public AppContacts.Entry getItem(int p) { return shown.get(p); }
+        @Override public long getItemId(int p) { return shown.get(p).id; }
+
+        @Override
+        public View getView(int p, View convertView, ViewGroup parent) {
+            AppContacts.Entry e = shown.get(p);
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            row.setBackground(Ui.rect(MainActivity.this, Ui.alpha(t.surface, 0xCC), 16));
+            row.addView(text(e.name.isEmpty() ? "(بدون نام)" : e.name, 16, t.text));
+            String nums = e.numbers.isEmpty() ? "" : TextUtils.join("  ·  ", e.numbers);
+            row.addView(text(nums, 13, t.text2));
+            return row;
+        }
+    }
+
+    private String lastQuery = "";
+
+    private void contactOptions(final AppContacts.Entry e) {
+        final String[] items = {"📞 تماس", "💬 پیامک", "🟢 واتساپ", "✏ ویرایش", "🗑 حذف"};
+        new AlertDialog.Builder(this).setTitle(e.name.isEmpty() ? "مخاطب" : e.name)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        String first = e.numbers.isEmpty() ? null : e.numbers.get(0);
+                        if (w == 3) {
+                            editContact(e);
+                        } else if (w == 4) {
+                            deleteContact(e);
+                        } else if (first != null) {
+                            if (w == 0) placeCall(first);
+                            else if (w == 1) sendSms(first);
+                            else openWhatsApp(first);
+                        }
+                    }
+                }).setNegativeButton("انصراف", null).show();
+    }
+
+    private void deleteContact(final AppContacts.Entry e) {
+        new AlertDialog.Builder(this).setTitle("حذف مخاطب؟")
+                .setMessage(e.name)
+                .setPositiveButton("حذف", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        List<AppContacts.Entry> list = AppContacts.load(MainActivity.this);
+                        for (int i = list.size() - 1; i >= 0; i--) {
+                            if (list.get(i).id == e.id) list.remove(i);
+                        }
+                        AppContacts.save(MainActivity.this, list);
+                        updateDial();
+                        showTab(tab);
+                    }
+                }).setNegativeButton("انصراف", null).show();
+    }
+
+    /** افزودن (e = null) یا ویرایش یک مخاطب؛ چند شماره با کاما جدا می‌شوند */
+    private void editContact(final AppContacts.Entry e) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(16), dp(8), dp(16), dp(4));
+        final EditText nameField = new EditText(this);
+        nameField.setHint("نام");
+        nameField.setSingleLine(true);
+        if (e != null) nameField.setText(e.name);
+        form.addView(nameField);
+        final EditText numField = new EditText(this);
+        numField.setHint("شماره (با کاما جدا کنید)");
+        numField.setInputType(InputType.TYPE_CLASS_PHONE);
+        if (e != null) numField.setText(TextUtils.join(", ", e.numbers));
+        form.addView(numField);
+        new AlertDialog.Builder(this).setTitle(e == null ? "مخاطب جدید" : "ویرایش مخاطب")
+                .setView(form)
+                .setPositiveButton("ذخیره", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        List<AppContacts.Entry> list = AppContacts.load(MainActivity.this);
+                        AppContacts.Entry target = e;
+                        if (target == null) {
+                            target = AppContacts.newEntry(list);
+                            list.add(target);
+                        } else {
+                            for (AppContacts.Entry x : list) {
+                                if (x.id == e.id) target = x;
+                            }
+                        }
+                        target.name = nameField.getText().toString().trim();
+                        target.numbers.clear();
+                        for (String part : numField.getText().toString().split("[,;\\s]+")) {
+                            String n = part.trim();
+                            if (n.replaceAll("[^0-9+]", "").length() >= 3) target.numbers.add(n);
+                        }
+                        if (target.name.isEmpty() && target.numbers.isEmpty()) return;
+                        AppContacts.save(MainActivity.this, list);
+                        showTab(tab);
+                    }
+                }).setNegativeButton("انصراف", null).show();
+    }
+
+    private void importFromPhone() {
+        if (!has(Manifest.permission.READ_CONTACTS)) {
+            requestMissingPermissions();
+            return;
+        }
+        int n = AppContacts.importFromPhone(this);
+        Toast.makeText(this, n + " مخاطب به دفتر برنامه اضافه شد", Toast.LENGTH_SHORT).show();
+        showTab(tab);
+    }
+
 
     private static class ContactHolder {
         TextView avatar, name, number, wa, unblock;
@@ -2621,3 +2771,4 @@ public class MainActivity extends Activity {
     }
 
 }
+
