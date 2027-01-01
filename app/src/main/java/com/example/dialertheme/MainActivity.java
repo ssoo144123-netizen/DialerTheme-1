@@ -96,7 +96,61 @@ public class MainActivity extends Activity {
         dialCursor = c - 1;
     }
 
+    /** هشت تم آماده‌ی صفحه‌ی شماره‌گیر؛ هر کدام: نام، پالت رنگ، شکل کلید، اندازه، زمینه‌ی کلید */
+    static final String[] DIAL_NAMES = {
+            "حلقه‌ی نئون", "شیشه‌ای مربع", "کلاسیک دایره", "مینیمال",
+            "قرص بزرگ", "دایره‌ی تیره", "رنگین مربع", "حداقلی روشن"};
+    // {پالت تم کلی، شکل کلید (0 سه‌بعدی دایره، 1 تخت دایره، 2 مربع سه‌بعدی، 4 مربع تخت، 5 حلقه), اندازه (0..2), زمینه (0..3)}
+    static final int[][] DIAL_PRESETS = {
+            {0, 5, 1, 0},
+            {1, 4, 1, 3},
+            {4, 0, 1, 1},
+            {3, 1, 0, 1},
+            {6, 2, 2, 2},
+            {2, 0, 2, 0},
+            {5, 4, 1, 2},
+            {7, 1, 1, 1}};
+    // بازنویسی موقت تنظیمات کلید برای تم انتخاب‌شده (-1 یعنی تنظیمات کاربر)
+    private int ovStyle = -1, ovSize = -1, ovBg = -1;
+
+    /** تم صفحه‌ی شماره‌گیر (جدا از تم کلی برنامه) */
+    private AppTheme dialTheme() {
+        int i = getSharedPreferences("dial", MODE_PRIVATE).getInt("dial_theme", -1);
+        if (i < 0 || i >= DIAL_PRESETS.length) {
+            ovStyle = ovSize = ovBg = -1;
+            return t;
+        }
+        int[] pr = DIAL_PRESETS[i];
+        ovStyle = pr[1];
+        ovSize = pr[2];
+        ovBg = pr[3];
+        int pal = pr[0];
+        return (pal >= 0 && pal < AppTheme.ALL.length) ? AppTheme.ALL[pal] : t;
+    }
+
+    private void chooseDialTheme() {
+        String[] names = DIAL_NAMES;
+        new AlertDialog.Builder(this).setTitle("تم صفحه‌ی شماره‌گیر")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        getSharedPreferences("dial", MODE_PRIVATE).edit().putInt("dial_theme", which).apply();
+                        showTab(tab);
+                    }
+                }).setNegativeButton("انصراف", null).show();
+    }
+
     private View buildKeypad() {
+        AppTheme keep = t;
+        t = dialTheme();
+        try {
+            return buildKeypadInner();
+        } finally {
+            t = keep;
+        }
+    }
+
+    private View buildKeypadInner() {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.setBackgroundColor(t.bg);
@@ -106,6 +160,19 @@ public class MainActivity extends Activity {
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         box.setPadding(dp(10), dp(2), dp(10), dp(6));
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setGravity(Gravity.END);
+        TextView themeBtn = Ui.pill(this, "🎨 تم", t.surface, t.text);
+        themeBtn.setTextSize(11);
+        themeBtn.setPadding(dp(8), dp(3), dp(8), dp(3));
+        themeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                chooseDialTheme();
+            }
+        });
+        themeRow.addView(themeBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+        box.addView(themeRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         // ۱) نمایشگر شماره (با نشانگر)
         dialDisplay = Ui.text(this, "", 22, t.text);
@@ -201,7 +268,6 @@ public class MainActivity extends Activity {
                 } else {
                     return;
                 }
-                setDial("");
                 updateDial();
             }
         });
@@ -302,6 +368,16 @@ public class MainActivity extends Activity {
 
     /** همه‌ی بخش‌های شماره‌گیر را از وضعیت شماره‌ی روی نمایشگر به‌روز می‌کند */
     private void updateDial() {
+        AppTheme keep = t;
+        t = dialTheme();
+        try {
+            updateDialInner();
+        } finally {
+            t = keep;
+        }
+    }
+
+    private void updateDialInner() {
         if (dialDisplay != null) {
             int c = Math.max(0, Math.min(dialCursor, dialNumber.length()));
             dialDisplay.setText(colorize(dialNumber.substring(0, c) + "|" + dialNumber.substring(c)));
@@ -317,7 +393,8 @@ public class MainActivity extends Activity {
         if (speedHint == null) return;
         String slot = speedSlotFromDial(dialNumber);
         if (slot == null) {
-            speedHint.setText("");
+            String last = getSharedPreferences("dial", MODE_PRIVATE).getString("num", null);
+            speedHint.setText(dialNumber.isEmpty() && last != null ? "آخرین تماس: " + last : "");
             return;
         }
         String n = speedNumber(Integer.parseInt(slot));
@@ -1141,13 +1218,13 @@ public class MainActivity extends Activity {
     /** اندازه‌ی کلید به دی‌پی: کوچک / متوسط / بزرگ */
     private int kpSizeDp() {
         int[] sizes = {56, 68, 80};
-        int i = kpPrefs().getInt("size", 1);
+        int i = ovSize >= 0 ? ovSize : kpPrefs().getInt("size", 1);
         return sizes[(i < 0 || i > 2) ? 1 : i];
     }
 
     /** رنگ پس‌زمینه‌ی کلید */
     private int kpBgColor() {
-        switch (kpPrefs().getInt("bg", 0)) {
+        switch (ovBg >= 0 ? ovBg : kpPrefs().getInt("bg", 0)) {
             case 1:
                 return 0xFFF4F4F7;
             case 2:
@@ -1161,7 +1238,15 @@ public class MainActivity extends Activity {
 
     /** شکل کلید: 0 سه‌بعدی دایره، 1 تخت دایره، 2 مربع گرد سه‌بعدی، 3 قرصی */
     private GradientDrawable keyShape(int rim, int bg) {
-        int style = kpPrefs().getInt("style", 0);
+        int style = ovStyle >= 0 ? ovStyle : kpPrefs().getInt("style", 0);
+        if (style == 5) {
+            // حلقه‌ی نئونی: بدون پرکردن، فقط لبه‌ی رنگی
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setColor(0x00000000);
+            ring.setStroke(Ui.dp(this, 4), rim);
+            return ring;
+        }
         boolean threeD = style == 0 || style == 2;
         GradientDrawable g;
         if (threeD) {
@@ -1175,7 +1260,7 @@ public class MainActivity extends Activity {
             g.setShape(GradientDrawable.OVAL);
         } else {
             g.setShape(GradientDrawable.RECTANGLE);
-            g.setCornerRadius(Ui.dp(this, style == 2 ? 18 : kpSizeDp() / 2f));
+            g.setCornerRadius(Ui.dp(this, style == 4 ? 16 : (style == 2 ? 18 : kpSizeDp() / 2f)));
         }
         g.setStroke(Ui.dp(this, 2), rim);
         return g;
